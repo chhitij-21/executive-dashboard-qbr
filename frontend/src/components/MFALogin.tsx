@@ -1,15 +1,21 @@
-// frontend/src/components/MFALogin.jsx
+// frontend/src/components/MFALogin.tsx
 // Two-Factor Authentication (TOTP) verification view for challenge-based login.
 
 import React, { useState, useRef, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 
-export default function MFALogin({ tempToken, onSuccess, onCancel }) {
+export interface MFALoginProps {
+  tempToken: string;
+  onSuccess?: () => void;
+  onCancel?: () => void;
+}
+
+export default function MFALogin({ tempToken, onSuccess, onCancel }: MFALoginProps) {
   const { completeMFALogin } = useAuth();
-  const [code, setCode] = useState('');
-  const [error, setError] = useState(null);
-  const [loading, setLoading] = useState(false);
-  const inputRef = useRef(null);
+  const [code, setCode] = useState<string>('');
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState<boolean>(false);
+  const inputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (inputRef.current) {
@@ -17,7 +23,7 @@ export default function MFALogin({ tempToken, onSuccess, onCancel }) {
     }
   }, []);
 
-  const handleSubmit = async (e) => {
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const cleanCode = code.replace(/\s+/g, '').trim();
 
@@ -39,7 +45,7 @@ export default function MFALogin({ tempToken, onSuccess, onCancel }) {
     }
   };
 
-  const handleInputChange = (e) => {
+  const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const val = e.target.value.replace(/[^0-9]/g, '').slice(0, 6);
     setCode(val);
   };
@@ -118,7 +124,7 @@ export default function MFALogin({ tempToken, onSuccess, onCancel }) {
               padding: '0.25rem',
             }}
           >
-            ← Back to username & password
+            ← Back to username &amp; password
           </button>
         )}
       </form>

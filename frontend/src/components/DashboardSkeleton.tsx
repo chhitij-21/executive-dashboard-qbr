@@ -1,4 +1,4 @@
-// frontend/src/components/DashboardSkeleton.jsx
+// frontend/src/components/DashboardSkeleton.tsx
 import React from 'react';
 
 /**
@@ -53,18 +53,20 @@ export default function DashboardSkeleton() {
       `}</style>
 
       {/* Hero Banner Skeleton */}
-      <div style={{
-        background: 'var(--bg-card, #ffffff)',
-        border: '1px solid var(--border, #e2e8f0)',
-        borderRadius: '12px',
-        padding: '1.5rem',
-        marginBottom: '1.25rem',
-        display: 'flex',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        flexWrap: 'wrap',
-        gap: '1rem'
-      }}>
+      <div
+        style={{
+          background: 'var(--bg-card, #ffffff)',
+          border: '1px solid var(--border, #e2e8f0)',
+          borderRadius: '12px',
+          padding: '1.5rem',
+          marginBottom: '1.25rem',
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          flexWrap: 'wrap',
+          gap: '1rem',
+        }}
+      >
         <div style={{ flex: '1 1 300px' }}>
           <div className="shimmer-block" style={{ height: '24px', width: '280px', marginBottom: '0.6rem' }} />
           <div className="shimmer-block" style={{ height: '14px', width: '420px', maxWidth: '100%' }} />
@@ -76,13 +78,15 @@ export default function DashboardSkeleton() {
       </div>
 
       {/* AI Summary Panel Skeleton */}
-      <div style={{
-        background: 'rgba(240, 249, 255, 0.5)',
-        border: '1px solid #bae6fd',
-        borderRadius: '12px',
-        padding: '1.25rem 1.5rem',
-        marginBottom: '1.5rem'
-      }}>
+      <div
+        style={{
+          background: 'rgba(240, 249, 255, 0.5)',
+          border: '1px solid #bae6fd',
+          borderRadius: '12px',
+          padding: '1.25rem 1.5rem',
+          marginBottom: '1.5rem',
+        }}
+      >
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
           <div className="shimmer-block" style={{ height: '18px', width: '180px' }} />
           <div className="shimmer-block" style={{ height: '20px', width: '130px', borderRadius: '999px' }} />
@@ -98,12 +102,14 @@ export default function DashboardSkeleton() {
       </div>
 
       {/* KPI Grid Skeleton */}
-      <div style={{
-        display: 'grid',
-        gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))',
-        gap: '1rem',
-        marginBottom: '1.5rem'
-      }}>
+      <div
+        style={{
+          display: 'grid',
+          gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))',
+          gap: '1rem',
+          marginBottom: '1.5rem',
+        }}
+      >
         {Array.from({ length: kpiCount }).map((_, i) => (
           <div key={i} className="skeleton-kpi-card">
             <div className="shimmer-block" style={{ height: '12px', width: '65%' }} />

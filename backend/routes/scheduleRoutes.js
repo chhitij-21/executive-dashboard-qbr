@@ -9,6 +9,7 @@ const router = express.Router();
 const schedulerService = require('../services/schedulerService');
 const clientService = require('../services/clientService');
 const { requireAuth, requireAdmin } = require('../middleware/auth');
+const { validateBody } = require('../middleware/zodValidate');
 
 // In-memory rate limiter for ad-hoc triggers: adminEmail -> timestamp[]
 const _triggerRateLimiter = new Map();
@@ -81,14 +82,19 @@ router.get(['/:id/schedules', '/:id/schedule'], requireAuth, async (req, res) =>
 
 // ── POST /api/tenants/:id/schedules ─────────────────────────────────────────
 // Create or update a schedule (Admin only).
-router.post(['/:id/schedules', '/:id/schedule'], requireAuth, requireAdmin, async (req, res) => {
-  try {
-    const tenantId = resolveTenantId(req);
-    if (!tenantId) {
-      return res.status(404).json({ error: 'Tenant not found', code: 'TENANT_NOT_FOUND' });
-    }
+router.post(
+  ['/:id/schedules', '/:id/schedule'],
+  requireAuth,
+  requireAdmin,
+  validateBody('ScheduleConfigSchema'),
+  async (req, res) => {
+    try {
+      const tenantId = resolveTenantId(req);
+      if (!tenantId) {
+        return res.status(404).json({ error: 'Tenant not found', code: 'TENANT_NOT_FOUND' });
+      }
 
-    const schedule = await schedulerService.saveSchedule(tenantId, req.body, req.user, req.ip);
+      const schedule = await schedulerService.saveSchedule(tenantId, req.validatedBody || req.body, req.user, req.ip);
     return res.json({
       success: true,
       tenantId,

@@ -1,4 +1,4 @@
-// frontend/src/utils/siteUtils.js
+// frontend/src/utils/siteUtils.ts
 // Centralized site normalization utilities supporting all registered customers.
 // Authoritative source for frontend site name normalization and generic location detection.
 
@@ -6,14 +6,15 @@
  * Normalize a raw location string to a canonical site name.
  * Supports JFL and MMTC sites. Returns Title Case canonical name or original string.
  */
-export function normalizeSiteName(site) {
+export function normalizeSiteName(site: string | null | undefined): string {
   if (!site) return 'Unknown';
   const str = String(site).trim();
   const lower = str.toLowerCase();
 
   // MMTC Sites
   if (/ggn[\s_-]?plant|gurgaon[\s_-]?plant/i.test(lower)) return 'Gurgaon Plant';
-  if (/ggn[\s_-]?(head[\s_-]?office|ho)|gurgaon[\s_-]?(head[\s_-]?office|ho)|sec70/i.test(lower)) return 'Gurgaon Head Office';
+  if (/ggn[\s_-]?(head[\s_-]?office|ho)|gurgaon[\s_-]?(head[\s_-]?office|ho)|sec70/i.test(lower))
+    return 'Gurgaon Head Office';
   if (/bhubaneswar|bhbaneshwar|bbsr/i.test(lower)) return 'Bhubaneswar';
   if (/okhla/i.test(lower)) return 'Okhla';
   if (/vijaywada|vijayawada/i.test(lower)) return 'Vijaywada';
@@ -44,26 +45,39 @@ export function normalizeSiteName(site) {
 }
 
 /** Lowercase normalized location for equality comparisons. */
-export function normalizeLoc(loc) {
+export function normalizeLoc(loc: string | null | undefined): string {
   if (!loc) return '';
   return normalizeSiteName(String(loc).trim()).toLowerCase();
 }
 
 const GENERIC_STRINGS = new Set([
-  '', 'unknown', 'sheet1', 'sheet 1', 'raw', 'jfl',
-  'sla_compliance_report', 'sla compliance report',
-  'all location', 'all locations', 'n/a', 'none', 'null', '-', '—',
+  '',
+  'unknown',
+  'sheet1',
+  'sheet 1',
+  'raw',
+  'jfl',
+  'sla_compliance_report',
+  'sla compliance report',
+  'all location',
+  'all locations',
+  'n/a',
+  'none',
+  'null',
+  '-',
+  '—',
 ]);
 
 const GENERIC_PREFIXES = /^(raw|sheet|sla|jfl|incident)/i;
-const GENERIC_SUBSTRINGS = /sla_compliance|sla compliance|july|august|september|october|november|december|january|february|march|april|may|june|report|compliance|inventory india/i;
+const GENERIC_SUBSTRINGS =
+  /sla_compliance|sla compliance|july|august|september|october|november|december|january|february|march|april|may|june|report|compliance|inventory india/i;
 
 /**
  * Returns true if the location string is a generic/non-site placeholder
  * (e.g. sheet name, SLA report name, 'All Locations', 'Unknown', etc.)
  * Does NOT filter out valid customer site names.
  */
-export function isGenericLocation(loc) {
+export function isGenericLocation(loc: unknown): boolean {
   if (!loc || typeof loc !== 'string') return true;
   const str = String(loc).trim().toLowerCase();
   if (GENERIC_STRINGS.has(str)) return true;

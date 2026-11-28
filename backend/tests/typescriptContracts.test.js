@@ -188,6 +188,18 @@ describe('Phase 1 TypeScript + Zod Shared Contracts', () => {
       assert.equal(badConnector.status, 400);
       const badConnectorBody = await badConnector.json();
       assert.equal(badConnectorBody.code, 'VALIDATION_ERROR');
+
+      const badSchedule = await fetch(`${baseUrl}/api/v1/tenants/client-jfl/schedules`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ name: 'Bad Schedule', cadence: 'hourly', cronExpression: '0 6 * * *' }),
+      });
+      assert.equal(badSchedule.status, 400);
+      const badScheduleBody = await badSchedule.json();
+      assert.equal(badScheduleBody.code, 'VALIDATION_ERROR');
     } finally {
       await new Promise((resolve) => server.close(resolve));
     }
@@ -199,12 +211,21 @@ describe('Phase 1 TypeScript + Zod Shared Contracts', () => {
 
     const pairs = [
       ['frontend/src/main.tsx', 'frontend/src/main.jsx'],
+      ['frontend/src/context/AuthContext.tsx', 'frontend/src/context/AuthContext.jsx'],
+      ['frontend/src/utils/siteUtils.ts', 'frontend/src/utils/siteUtils.js'],
       ['frontend/src/components/AuditLogsPanel.tsx', 'frontend/src/components/AuditLogsPanel.jsx'],
       ['frontend/src/components/ConnectorsPanel.tsx', 'frontend/src/components/ConnectorsPanel.jsx'],
       ['frontend/src/components/KpiCard.tsx', 'frontend/src/components/KpiCard.jsx'],
       ['frontend/src/components/Topbar.tsx', 'frontend/src/components/Topbar.jsx'],
       ['frontend/src/components/Sidebar.tsx', 'frontend/src/components/Sidebar.jsx'],
       ['frontend/src/components/TicketsDetailPage.tsx', 'frontend/src/components/TicketsDetailPage.jsx'],
+      ['frontend/src/components/AISectionSummary.tsx', 'frontend/src/components/AISectionSummary.jsx'],
+      ['frontend/src/components/DashboardSkeleton.tsx', 'frontend/src/components/DashboardSkeleton.jsx'],
+      ['frontend/src/components/ErrorBoundary.tsx', 'frontend/src/components/ErrorBoundary.jsx'],
+      ['frontend/src/components/MFALogin.tsx', 'frontend/src/components/MFALogin.jsx'],
+      ['frontend/src/components/LoginModal.tsx', 'frontend/src/components/LoginModal.jsx'],
+      ['frontend/src/components/OverviewPage.tsx', 'frontend/src/components/OverviewPage.jsx'],
+      ['frontend/src/components/SiteSummaryTable.tsx', 'frontend/src/components/SiteSummaryTable.jsx'],
     ];
 
     for (const [tsRel, legacyRel] of pairs) {

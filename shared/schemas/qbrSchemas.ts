@@ -92,6 +92,19 @@ export const AuthRevokeSchema = z
     message: 'Either userId or jti is required for revocation.',
   });
 
+export const ScheduleConfigSchema = z
+  .object({
+    id: emptyToUndefined(z.string().min(1)),
+    name: emptyToUndefined(z.string().trim().min(1).max(160)),
+    cadence: emptyToUndefined(z.enum(['daily', 'weekly', 'monthly', 'quarterly', 'custom'])),
+    cronExpression: emptyToUndefined(z.string().trim().min(5).max(100)),
+    timezone: emptyToUndefined(z.string().trim().min(1).max(80)),
+    enabled: z.boolean().optional(),
+    recipients: z.array(z.string().trim().min(1)).optional(),
+    updatedAt: z.string().nullable().optional(),
+  })
+  .passthrough();
+
 export type ValidatedAnomaly = z.infer<typeof AnomalySchema>;
 export type ValidatedConnectorCreate = z.infer<typeof WebhookConnectorCreateSchema>;
 export type ValidatedConnectorUpdate = z.infer<typeof WebhookConnectorUpdateSchema>;
@@ -99,3 +112,4 @@ export type ValidatedAuditQuery = z.infer<typeof AuditQuerySchema>;
 export type ValidatedDateRange = z.infer<typeof DateRangeSchema>;
 export type ValidatedAuthLogin = z.infer<typeof AuthLoginSchema>;
 export type ValidatedAuthRevoke = z.infer<typeof AuthRevokeSchema>;
+export type ValidatedScheduleConfig = z.infer<typeof ScheduleConfigSchema>;
