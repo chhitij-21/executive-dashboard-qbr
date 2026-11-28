@@ -29,6 +29,7 @@ export interface ClientTenant {
   name: string;
   code?: string;
   logo?: string;
+  locations?: string[];
   branding?: TenantBranding;
   settings?: {
     slaTarget?: number;

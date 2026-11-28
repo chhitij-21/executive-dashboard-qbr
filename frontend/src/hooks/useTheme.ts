@@ -1,9 +1,17 @@
+// frontend/src/hooks/useTheme.ts
 import { useState, useEffect } from 'react';
 
-export function useTheme() {
-  const [theme, setTheme] = useState(() => {
+export type ThemeMode = 'light' | 'dark';
+
+export interface UseThemeResult {
+  theme: ThemeMode;
+  toggleTheme: () => void;
+}
+
+export function useTheme(): UseThemeResult {
+  const [theme, setTheme] = useState<ThemeMode>(() => {
     const saved = localStorage.getItem('qbr-theme');
-    if (saved) return saved;
+    if (saved === 'dark' || saved === 'light') return saved;
     return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
   });
 
@@ -13,7 +21,7 @@ export function useTheme() {
   }, [theme]);
 
   const toggleTheme = () => {
-    setTheme(prev => (prev === 'dark' ? 'light' : 'dark'));
+    setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
   };
 
   return { theme, toggleTheme };

@@ -1,43 +1,57 @@
 import React, { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 
+interface NotificationItem {
+  id: number;
+  message: string;
+  read: boolean;
+  time: string;
+}
+
 export function NotificationBell() {
   const { t } = useTranslation();
-  const [notifications, setNotifications] = useState([]);
-  const [isOpen, setIsOpen] = useState(false);
+  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [isOpen, setIsOpen] = useState<boolean>(false);
 
   useEffect(() => {
     const loadNotifs = () => {
       try {
         const saved = localStorage.getItem('qbr-notifications');
-        if (saved) setNotifications(JSON.parse(saved));
-      } catch (e) {}
+        if (saved) setNotifications(JSON.parse(saved) as NotificationItem[]);
+      } catch {
+        /* ignore malformed notification storage */
+      }
     };
     loadNotifs();
 
-    window.addEventListener('storage', loadNotifs);
-    window.addEventListener('qbr-report-uploaded', (e) => {
+    const handleReportUploaded = () => {
       const timestamp = new Date().toLocaleTimeString();
-      const newNotif = {
+      const newNotif: NotificationItem = {
         id: Date.now(),
         message: `${t('notification_new_report')} — ${timestamp}`,
         read: false,
-        time: timestamp
+        time: timestamp,
       };
-      setNotifications(prev => {
+      setNotifications((prev) => {
         const updated = [newNotif, ...prev].slice(0, 10);
         localStorage.setItem('qbr-notifications', JSON.stringify(updated));
         return updated;
       });
-    });
+    };
 
-    return () => window.removeEventListener('storage', loadNotifs);
+    window.addEventListener('storage', loadNotifs);
+    window.addEventListener('qbr-report-uploaded', handleReportUploaded);
+
+    return () => {
+      window.removeEventListener('storage', loadNotifs);
+      window.removeEventListener('qbr-report-uploaded', handleReportUploaded);
+    };
   }, [t]);
 
-  const unreadCount = notifications.filter(n => !n.read).length;
+  const unreadCount = notifications.filter((n) => !n.read).length;
 
   const markAllAsRead = () => {
-    const updated = notifications.map(n => ({ ...n, read: true }));
+    const updated = notifications.map((n) => ({ ...n, read: true }));
     setNotifications(updated);
     localStorage.setItem('qbr-notifications', JSON.stringify(updated));
   };
@@ -46,7 +60,7 @@ export function NotificationBell() {
     if (!isOpen && unreadCount > 0) {
       markAllAsRead();
     }
-    setIsOpen(prev => !prev);
+    setIsOpen((prev) => !prev);
   };
 
   return (
@@ -106,7 +120,14 @@ export function NotificationBell() {
             padding: '12px',
           }}
         >
-          <div style={{ fontWeight: 'bold', marginBottom: '8px', fontSize: '0.9rem', color: 'var(--text-main, #0f172a)' }}>
+          <div
+            style={{
+              fontWeight: 'bold',
+              marginBottom: '8px',
+              fontSize: '0.9rem',
+              color: 'var(--text-main, #0f172a)',
+            }}
+          >
             {t('notifications_title')}
           </div>
           {notifications.length === 0 ? (
@@ -115,7 +136,7 @@ export function NotificationBell() {
             </div>
           ) : (
             <ul style={{ listStyle: 'none', padding: 0, margin: 0 }}>
-              {notifications.map(n => (
+              {notifications.map((n) => (
                 <li
                   key={n.id}
                   style={{

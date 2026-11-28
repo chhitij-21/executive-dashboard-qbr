@@ -1,22 +1,29 @@
-// frontend/src/components/Navbar.jsx
+// frontend/src/components/Navbar.tsx
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../hooks/useTheme';
 import { NotificationBell } from './NotificationBell';
 
-export default function Navbar({ activeTab, setActiveTab, onOpenLogin, reportSites = [] }) {
+export interface NavbarProps {
+  activeTab: string;
+  setActiveTab: (tabId: string) => void;
+  onOpenLogin?: () => void;
+  reportSites?: string[];
+}
+
+export default function Navbar({ activeTab, setActiveTab, onOpenLogin, reportSites = [] }: NavbarProps) {
   const { t, i18n } = useTranslation();
-  const { user, clients, activeClient, activeLocation, setActiveClient, setActiveLocation, isAdmin, logout } = useAuth();
+  const { user, clients, activeClient, activeLocation, setActiveClient, setActiveLocation, isAdmin, logout } =
+    useAuth();
   const { theme, toggleTheme } = useTheme();
 
   const locationsList = React.useMemo(() => {
     const defaultLocs = activeClient?.locations || ['All Locations'];
-    const validReportSites = (reportSites || []).filter(s =>
-      s && !['sla_compliance_report', 'raw', 'sheet1', 'jfl', 'unknown'].includes(String(s).trim().toLowerCase())
+    const validReportSites = (reportSites || []).filter(
+      (s) => s && !['sla_compliance_report', 'raw', 'sheet1', 'jfl', 'unknown'].includes(String(s).trim().toLowerCase())
     );
-    const merged = Array.from(new Set(['All Locations', ...validReportSites, ...defaultLocs]));
-    return merged;
+    return Array.from(new Set(['All Locations', ...validReportSites, ...defaultLocs]));
   }, [activeClient, reportSites]);
 
   const toggleLanguage = () => {
@@ -38,7 +45,6 @@ export default function Navbar({ activeTab, setActiveTab, onOpenLogin, reportSit
 
       {/* Client & Location Context Selectors */}
       <div className="nav-selectors">
-        {/* Client Selector */}
         <div className="selector-group">
           <label className="selector-label">CLIENT</label>
           {isAdmin ? (
@@ -50,11 +56,12 @@ export default function Navbar({ activeTab, setActiveTab, onOpenLogin, reportSit
                 if (found) setActiveClient(found);
               }}
             >
-              {clients && clients.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.logo} {c.name}
-                </option>
-              ))}
+              {clients &&
+                clients.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.logo} {c.name}
+                  </option>
+                ))}
             </select>
           ) : (
             <div className="read-only-badge">
@@ -63,7 +70,6 @@ export default function Navbar({ activeTab, setActiveTab, onOpenLogin, reportSit
           )}
         </div>
 
-        {/* Location Selector */}
         <div className="selector-group">
           <label className="selector-label">LOCATION</label>
           <select
@@ -149,7 +155,7 @@ export default function Navbar({ activeTab, setActiveTab, onOpenLogin, reportSit
         )}
       </nav>
 
-      {/* Cleaner Right Side Controls & Profile */}
+      {/* Right Side Controls & Profile */}
       <div className="nav-right-container">
         <div className="nav-controls-group no-print">
           <button
@@ -160,11 +166,7 @@ export default function Navbar({ activeTab, setActiveTab, onOpenLogin, reportSit
             {theme === 'dark' ? '☀️' : '🌙'}
           </button>
 
-          <button
-            className="nav-action-btn nav-lang-btn"
-            onClick={toggleLanguage}
-            title="Toggle Language"
-          >
+          <button className="nav-action-btn nav-lang-btn" onClick={toggleLanguage} title="Toggle Language">
             {i18n.language === 'hi' ? 'EN' : 'हि'}
           </button>
 
@@ -184,7 +186,7 @@ export default function Navbar({ activeTab, setActiveTab, onOpenLogin, reportSit
         <div className="nav-user-container">
           {user ? (
             <div className="user-profile-pill">
-              <span className="user-avatar-badge">{user.avatar || '👨‍💼'}</span>
+              <span className="user-avatar-badge">{typeof user.avatar === 'string' ? user.avatar : '👨‍💼'}</span>
               <div className="user-details">
                 <span className="user-display-name">{user.name}</span>
                 <span className={`user-role-tag ${user.role}`}>
@@ -205,5 +207,3 @@ export default function Navbar({ activeTab, setActiveTab, onOpenLogin, reportSit
     </header>
   );
 }
-
-

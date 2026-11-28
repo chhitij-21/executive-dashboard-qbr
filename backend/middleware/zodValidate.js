@@ -75,8 +75,26 @@ function validateQuery(schemaName, options = {}) {
   };
 }
 
+function validateParams(schemaName, options = {}) {
+  const { errorCode = 'VALIDATION_ERROR' } = options;
+  return (req, res, next) => {
+    const schemas = getSharedSchemas();
+    const schema = schemas[schemaName];
+    if (!schema) {
+      return next(new Error(`Unknown Zod params schema: ${schemaName}`));
+    }
+    const parsed = schema.safeParse(req.params || {});
+    if (!parsed.success) {
+      return res.status(400).json(buildValidationErrorPayload(schemaName, parsed, errorCode));
+    }
+    req.validatedParams = parsed.data;
+    return next();
+  };
+}
+
 module.exports = {
   getSharedSchemas,
   validateBody,
   validateQuery,
+  validateParams,
 };

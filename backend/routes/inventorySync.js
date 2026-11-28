@@ -7,6 +7,7 @@ const multer = require('multer');
 
 const { requireAuth } = require('../middleware/auth');
 const { execute } = require('../config/database');
+const { validateQuery, validateParams } = require('../middleware/zodValidate');
 const {
   parseUploadedInventory,
   loadCurrentInventory,
@@ -76,12 +77,9 @@ router.post('/sync/upload', upload.single('file'), handleUploadErrors, verifyUpl
 });
 
 // ── GET /api/inventory/sync/:syncId ─────────────────────────
-router.get('/sync/:syncId', async (req, res) => {
+router.get('/sync/:syncId', validateParams('SyncIdParamSchema'), async (req, res) => {
   try {
-    const syncId = Number(req.params.syncId);
-    if (!Number.isInteger(syncId) || syncId <= 0) {
-      return res.status(400).json({ error: 'invalid syncId' });
-    }
+    const syncId = req.validatedParams?.syncId ?? Number(req.params.syncId);
     const result = await execute({
       sql: 'SELECT * FROM inventory_syncs WHERE id = ?',
       args: [syncId],
@@ -116,12 +114,9 @@ router.get('/sync/:syncId', async (req, res) => {
 });
 
 // ── POST /api/inventory/sync/:syncId/approve ────────────────
-router.post('/sync/:syncId/approve', async (req, res) => {
+router.post('/sync/:syncId/approve', validateParams('SyncIdParamSchema'), async (req, res) => {
   try {
-    const syncId = Number(req.params.syncId);
-    if (!Number.isInteger(syncId) || syncId <= 0) {
-      return res.status(400).json({ error: 'invalid syncId' });
-    }
+    const syncId = req.validatedParams?.syncId ?? Number(req.params.syncId);
     const approval = await approveSync(syncId);
     const clientId = approval.clientId;
     if (clientId) {
@@ -148,12 +143,9 @@ router.post('/sync/:syncId/approve', async (req, res) => {
 });
 
 // ── POST /api/inventory/sync/:syncId/reject ─────────────────
-router.post('/sync/:syncId/reject', async (req, res) => {
+router.post('/sync/:syncId/reject', validateParams('SyncIdParamSchema'), async (req, res) => {
   try {
-    const syncId = Number(req.params.syncId);
-    if (!Number.isInteger(syncId) || syncId <= 0) {
-      return res.status(400).json({ error: 'invalid syncId' });
-    }
+    const syncId = req.validatedParams?.syncId ?? Number(req.params.syncId);
     const result = await execute({
       sql: `UPDATE inventory_syncs
             SET status = 'rejected'
@@ -172,12 +164,9 @@ router.post('/sync/:syncId/reject', async (req, res) => {
 });
 
 // ── GET /api/inventory/syncs?clientId= ──────────────────────
-router.get('/syncs', async (req, res) => {
+router.get('/syncs', validateQuery('InventoryClientQuerySchema'), async (req, res) => {
   try {
-    const clientId = String(req.query.clientId || '').toLowerCase();
-    if (clientId !== 'jfl' && clientId !== 'mmtc') {
-      return res.status(400).json({ error: 'clientId required (jfl|mmtc)' });
-    }
+    const { clientId } = req.validatedQuery;
     const result = await execute({
       sql: `SELECT id, client_id, triggered_by, uploaded_file_name,
                    status, created_at, approved_at
@@ -193,13 +182,10 @@ router.get('/syncs', async (req, res) => {
 });
 
 // ── GET /api/inventory/current?clientId=&include=all ────────
-router.get('/current', async (req, res) => {
+router.get('/current', validateQuery('InventoryClientQuerySchema'), async (req, res) => {
   try {
-    const clientId = String(req.query.clientId || '').toLowerCase();
-    if (clientId !== 'jfl' && clientId !== 'mmtc') {
-      return res.status(400).json({ error: 'clientId required (jfl|mmtc)' });
-    }
-    const includeAll = req.query.include === 'all';
+    const { clientId, include } = req.validatedQuery;
+    const includeAll = include === 'all';
     const sql = includeAll
       ? 'SELECT * FROM inventory_devices WHERE client_id = ? ORDER BY serial_no'
       : "SELECT * FROM inventory_devices WHERE client_id = ? AND status = 'active' ORDER BY serial_no";

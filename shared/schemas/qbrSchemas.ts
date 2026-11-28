@@ -105,6 +105,21 @@ export const ScheduleConfigSchema = z
   })
   .passthrough();
 
+export const InventoryClientQuerySchema = z.object({
+  clientId: z.preprocess(
+    (v) => (typeof v === 'string' ? v.trim().toLowerCase() : ''),
+    z.enum(['jfl', 'mmtc'], { message: 'clientId required (jfl|mmtc)' })
+  ),
+  include: emptyToUndefined(z.string().min(1)),
+});
+
+export const SyncIdParamSchema = z.object({
+  syncId: z.coerce
+    .number({ message: 'invalid syncId' })
+    .int('invalid syncId')
+    .positive('invalid syncId'),
+});
+
 export type ValidatedAnomaly = z.infer<typeof AnomalySchema>;
 export type ValidatedConnectorCreate = z.infer<typeof WebhookConnectorCreateSchema>;
 export type ValidatedConnectorUpdate = z.infer<typeof WebhookConnectorUpdateSchema>;
@@ -113,3 +128,5 @@ export type ValidatedDateRange = z.infer<typeof DateRangeSchema>;
 export type ValidatedAuthLogin = z.infer<typeof AuthLoginSchema>;
 export type ValidatedAuthRevoke = z.infer<typeof AuthRevokeSchema>;
 export type ValidatedScheduleConfig = z.infer<typeof ScheduleConfigSchema>;
+export type ValidatedInventoryClientQuery = z.infer<typeof InventoryClientQuerySchema>;
+export type ValidatedSyncIdParam = z.infer<typeof SyncIdParamSchema>;

@@ -200,6 +200,20 @@ describe('Phase 1 TypeScript + Zod Shared Contracts', () => {
       assert.equal(badSchedule.status, 400);
       const badScheduleBody = await badSchedule.json();
       assert.equal(badScheduleBody.code, 'VALIDATION_ERROR');
+
+      const badInvClient = await fetch(`${baseUrl}/api/v1/inventory/current?clientId=invalid`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      assert.equal(badInvClient.status, 400);
+      const badInvClientBody = await badInvClient.json();
+      assert.equal(badInvClientBody.code, 'VALIDATION_ERROR');
+
+      const badSyncId = await fetch(`${baseUrl}/api/v1/inventory/sync/not-a-number`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      assert.equal(badSyncId.status, 400);
+      const badSyncIdBody = await badSyncId.json();
+      assert.equal(badSyncIdBody.code, 'VALIDATION_ERROR');
     } finally {
       await new Promise((resolve) => server.close(resolve));
     }
@@ -208,11 +222,16 @@ describe('Phase 1 TypeScript + Zod Shared Contracts', () => {
   it('ensures migrated TS/TSX frontend files have no legacy JS/JSX shadow files', () => {
     assert.ok(fs.existsSync(path.join(ROOT_DIR, 'frontend/src/config/api.js')), 'Runtime ESM api.js must exist');
     assert.ok(fs.existsSync(path.join(ROOT_DIR, 'frontend/src/config/api.d.ts')), 'TypeScript declaration api.d.ts must exist');
+    assert.ok(fs.existsSync(path.join(ROOT_DIR, 'frontend/src/utils/reportHelpers.js')), 'Runtime ESM reportHelpers.js must exist');
+    assert.ok(fs.existsSync(path.join(ROOT_DIR, 'frontend/src/utils/reportHelpers.d.ts')), 'TypeScript declaration reportHelpers.d.ts must exist');
 
     const pairs = [
       ['frontend/src/main.tsx', 'frontend/src/main.jsx'],
       ['frontend/src/context/AuthContext.tsx', 'frontend/src/context/AuthContext.jsx'],
+      ['frontend/src/hooks/useTheme.ts', 'frontend/src/hooks/useTheme.js'],
       ['frontend/src/utils/siteUtils.ts', 'frontend/src/utils/siteUtils.js'],
+      ['frontend/src/utils/aiSummaryGenerator.ts', 'frontend/src/utils/aiSummaryGenerator.js'],
+      ['frontend/src/utils/filterDashboardBySite.ts', 'frontend/src/utils/filterDashboardBySite.js'],
       ['frontend/src/components/AuditLogsPanel.tsx', 'frontend/src/components/AuditLogsPanel.jsx'],
       ['frontend/src/components/ConnectorsPanel.tsx', 'frontend/src/components/ConnectorsPanel.jsx'],
       ['frontend/src/components/KpiCard.tsx', 'frontend/src/components/KpiCard.jsx'],
@@ -226,6 +245,12 @@ describe('Phase 1 TypeScript + Zod Shared Contracts', () => {
       ['frontend/src/components/LoginModal.tsx', 'frontend/src/components/LoginModal.jsx'],
       ['frontend/src/components/OverviewPage.tsx', 'frontend/src/components/OverviewPage.jsx'],
       ['frontend/src/components/SiteSummaryTable.tsx', 'frontend/src/components/SiteSummaryTable.jsx'],
+      ['frontend/src/components/TrendChart.tsx', 'frontend/src/components/TrendChart.jsx'],
+      ['frontend/src/components/Chart.tsx', 'frontend/src/components/Chart.jsx'],
+      ['frontend/src/components/DataTable.tsx', 'frontend/src/components/DataTable.jsx'],
+      ['frontend/src/components/NotificationBell.tsx', 'frontend/src/components/NotificationBell.jsx'],
+      ['frontend/src/components/Navbar.tsx', 'frontend/src/components/Navbar.jsx'],
+      ['frontend/src/components/AISummaryPanel.tsx', 'frontend/src/components/AISummaryPanel.jsx'],
     ];
 
     for (const [tsRel, legacyRel] of pairs) {

@@ -1,10 +1,6 @@
 import React, { useState } from 'react';
 
-/**
- * DataTable — sortable, scrollable table with "Data Not Available" fallback.
- * Each cell shows its source as a tooltip (from row.__source).
- */
-const COLUMN_HEADER_MAP = {
+const COLUMN_HEADER_MAP: Record<string, string> = {
   displaySNo: 'S.No.',
   sNo: 'S.No.',
   site: 'Site Name',
@@ -51,13 +47,39 @@ const COLUMN_HEADER_MAP = {
   RCA: 'RCA',
 };
 
-export default function DataTable({ columns, rows, title, noScroll = false, columnLabels = {} }) {
-  const [sortCol, setSortCol] = useState(null);
-  const [sortDir, setSortDir] = useState('asc');
-  const [page, setPage] = useState(0);
+export interface DataTableRow {
+  __slaBreach?: boolean;
+  __source?: Record<string, string>;
+  __effectiveUptime?: number;
+  __jflUptime?: number;
+  [key: string]: unknown;
+}
+
+export interface DataTableProps {
+  columns: string[];
+  rows?: DataTableRow[] | null;
+  title?: string;
+  noScroll?: boolean;
+  columnLabels?: Record<string, string>;
+}
+
+/**
+ * DataTable — sortable, scrollable table with "Data Not Available" fallback.
+ * Each cell shows its source as a tooltip (from row.__source).
+ */
+export default function DataTable({
+  columns,
+  rows,
+  title,
+  noScroll = false,
+  columnLabels = {},
+}: DataTableProps) {
+  const [sortCol, setSortCol] = useState<string | null>(null);
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
+  const [page, setPage] = useState<number>(0);
   const PAGE_SIZE = 15;
 
-  const handleSort = (col) => {
+  const handleSort = (col: string) => {
     if (sortCol === col) {
       setSortDir(sortDir === 'asc' ? 'desc' : 'asc');
     } else {
@@ -71,14 +93,12 @@ export default function DataTable({ columns, rows, title, noScroll = false, colu
     if (!sortCol) return 0;
     const av = a[sortCol] ?? '';
     const bv = b[sortCol] ?? '';
-    const aNum = parseFloat(av);
-    const bNum = parseFloat(bv);
+    const aNum = parseFloat(String(av));
+    const bNum = parseFloat(String(bv));
     if (!isNaN(aNum) && !isNaN(bNum)) {
       return sortDir === 'asc' ? aNum - bNum : bNum - aNum;
     }
-    return sortDir === 'asc'
-      ? String(av).localeCompare(String(bv))
-      : String(bv).localeCompare(String(av));
+    return sortDir === 'asc' ? String(av).localeCompare(String(bv)) : String(bv).localeCompare(String(av));
   });
 
   const totalPages = Math.ceil(sorted.length / PAGE_SIZE);
@@ -117,10 +137,11 @@ export default function DataTable({ columns, rows, title, noScroll = false, colu
               visible.map((row, i) => (
                 <tr key={i} className={row.__slaBreach ? 'row-breach' : ''}>
                   {columns.map((col) => {
-                    let val = row[col];
+                    let val: unknown = row[col];
                     if (col === 'display_reference') {
-                      if (val && typeof val === 'object' && val.value) {
-                        val = `${val.type ? val.type + ': ' : ''}${val.value}`;
+                      if (val && typeof val === 'object' && 'value' in val && (val as { value?: unknown }).value) {
+                        const refObj = val as { type?: string; value?: unknown };
+                        val = `${refObj.type ? `${refObj.type}: ` : ''}${String(refObj.value)}`;
                       } else if (!val) {
                         val = row.TicketNumber || row.IncidentNumber || row.IncidentID || '—';
                       }
@@ -130,9 +151,19 @@ export default function DataTable({ columns, rows, title, noScroll = false, colu
                       }
                     } else if (val === null || val === undefined) {
                       if (col === 'periodUptime') {
-                        val = row.periodUptime ?? row.monthlyUptime ?? row.quarterlyUptime ?? row.avgUptime ?? row.uptime;
+                        val =
+                          row.periodUptime ?? row.monthlyUptime ?? row.quarterlyUptime ?? row.avgUptime ?? row.uptime;
                       } else if (col === 'status') {
-                        const upVal = parseFloat(row.periodUptime || row.monthlyUptime || row.quarterlyUptime || row.avgUptime || row.uptime || 100);
+                        const upVal = parseFloat(
+                          String(
+                            row.periodUptime ||
+                              row.monthlyUptime ||
+                              row.quarterlyUptime ||
+                              row.avgUptime ||
+                              row.uptime ||
+                              100
+                          )
+                        );
                         val = isNaN(upVal) || upVal >= 100 ? 'Stable Operations (100% Uptime)' : 'Operational';
                       } else if (col === 'uptime') {
                         const u = row.uptime ?? row.__effectiveUptime ?? row.__jflUptime ?? 100.0;
