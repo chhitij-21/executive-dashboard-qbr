@@ -1,20 +1,36 @@
-// frontend/src/components/MFASetup.jsx
+// frontend/src/components/MFASetup.tsx
 // Enterprise MFA configuration card supporting QR code scanning and TOTP token verification.
 
 import React, { useState, useEffect } from 'react';
 import { API_BASE_URL, apiFetch } from '../config/api';
 import { useAuth } from '../context/AuthContext';
 
+interface MfaSetupData {
+  secret: string;
+  qrCode: string;
+  success?: boolean;
+  error?: string;
+}
+
+interface MfaStatusResponse {
+  mfaEnabled?: boolean;
+}
+
+interface MfaActionResponse {
+  success?: boolean;
+  error?: string;
+}
+
 export default function MFASetup() {
   const { user } = useAuth();
   const [mfaEnabled, setMfaEnabled] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [setupData, setSetupData] = useState(null); // { secret, qrCode }
+  const [setupData, setSetupData] = useState<MfaSetupData | null>(null);
   const [verificationCode, setVerificationCode] = useState('');
   const [verifying, setVerifying] = useState(false);
   const [disabling, setDisabling] = useState(false);
-  const [error, setError] = useState(null);
-  const [successMsg, setSuccessMsg] = useState(null);
+  const [error, setError] = useState<string | null>(null);
+  const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
 
   // Fetch current MFA status
@@ -23,11 +39,12 @@ export default function MFASetup() {
     try {
       const res = await apiFetch(`${API_BASE_URL}/api/v1/mfa/status`);
       if (res.ok) {
-        const json = await res.json();
+        const json = (await res.json()) as MfaStatusResponse;
         setMfaEnabled(!!json.mfaEnabled);
       }
     } catch (err) {
-      console.warn('Failed to fetch MFA status:', err.message);
+      const msg = err instanceof Error ? err.message : String(err);
+      console.warn('Failed to fetch MFA status:', msg);
     } finally {
       setLoading(false);
     }
@@ -44,13 +61,13 @@ export default function MFASetup() {
     setLoading(true);
     try {
       const res = await apiFetch(`${API_BASE_URL}/api/v1/mfa/setup`, { method: 'POST' });
-      const json = await res.json();
+      const json = (await res.json()) as MfaSetupData;
       if (res.ok && json.success) {
         setSetupData(json);
       } else {
         setError(json.error || 'Failed to start MFA setup.');
       }
-    } catch (err) {
+    } catch {
       setError('Connection error while initializing MFA setup.');
     } finally {
       setLoading(false);
@@ -58,7 +75,7 @@ export default function MFASetup() {
   };
 
   // Verify 6-digit code and enable MFA
-  const handleVerifyCode = async (e) => {
+  const handleVerifyCode = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const clean = verificationCode.replace(/\s+/g, '').trim();
     if (!clean || clean.length !== 6) {
@@ -74,7 +91,7 @@ export default function MFASetup() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ token: clean }),
       });
-      const json = await res.json();
+      const json = (await res.json()) as MfaActionResponse;
       if (res.ok && json.success) {
         setMfaEnabled(true);
         setSetupData(null);
@@ -83,7 +100,7 @@ export default function MFASetup() {
       } else {
         setError(json.error || 'Invalid 6-digit code. Please try again.');
       }
-    } catch (err) {
+    } catch {
       setError('Network error during verification.');
     } finally {
       setVerifying(false);
@@ -92,7 +109,11 @@ export default function MFASetup() {
 
   // Disable MFA
   const handleDisableMfa = async () => {
-    if (!window.confirm('Are you sure you want to disable Two-Factor Authentication? Your account will only be protected by password.')) {
+    if (
+      !window.confirm(
+        'Are you sure you want to disable Two-Factor Authentication? Your account will only be protected by password.'
+      )
+    ) {
       return;
     }
 
@@ -101,7 +122,7 @@ export default function MFASetup() {
     setSuccessMsg(null);
     try {
       const res = await apiFetch(`${API_BASE_URL}/api/v1/mfa/disable`, { method: 'POST' });
-      const json = await res.json();
+      const json = (await res.json()) as MfaActionResponse;
       if (res.ok && json.success) {
         setMfaEnabled(false);
         setSetupData(null);
@@ -109,7 +130,7 @@ export default function MFASetup() {
       } else {
         setError(json.error || 'Failed to disable MFA.');
       }
-    } catch (err) {
+    } catch {
       setError('Network error while disabling MFA.');
     } finally {
       setDisabling(false);
@@ -143,7 +164,16 @@ export default function MFASetup() {
         boxShadow: '0 4px 6px -1px rgba(0,0,0,0.1)',
       }}
     >
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '1rem', marginBottom: '1rem' }}>
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          flexWrap: 'wrap',
+          gap: '1rem',
+          marginBottom: '1rem',
+        }}
+      >
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
           <div style={{ fontSize: '1.75rem' }}>🔐</div>
           <div>
@@ -170,7 +200,7 @@ export default function MFASetup() {
                 fontWeight: 600,
               }}
             >
-              🛡️ Active & Protected
+              🛡️ Active &amp; Protected
             </span>
           ) : (
             <span
@@ -358,7 +388,16 @@ export default function MFASetup() {
 
       {/* When MFA is enabled: show option to disable */}
       {mfaEnabled && (
-        <div style={{ marginTop: '0.5rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '1rem' }}>
+        <div
+          style={{
+            marginTop: '0.5rem',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: '1rem',
+          }}
+        >
           <p style={{ margin: 0, fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
             Your account requires a 6-digit Authenticator code on every sign-in.
           </p>

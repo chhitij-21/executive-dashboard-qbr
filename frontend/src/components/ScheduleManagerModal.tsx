@@ -1,12 +1,68 @@
-// frontend/src/components/ScheduleManagerModal.jsx
+// frontend/src/components/ScheduleManagerModal.tsx
 // Enterprise Scheduled QBR & Cadence Manager Modal Dialog
 // Supports multi-schedules per tenant, template version pinning, timezone selector,
 // optimistic locking, and execution run history.
 
 import React, { useState, useEffect, useMemo } from 'react';
 import { API_BASE_URL, apiFetch } from '../config/api';
+import type { ClientTenant } from '../../../shared/types/qbr';
 
-const CADENCE_OPTIONS = [
+export type ScheduleCadence = 'monthly' | 'quarterly' | 'weekly' | 'custom';
+
+interface CadenceOption {
+  id: ScheduleCadence;
+  label: string;
+  cron: string;
+  desc: string;
+  badge: string;
+}
+
+export interface QbrSchedule {
+  id: string;
+  name: string;
+  enabled: boolean;
+  cadence: ScheduleCadence | string;
+  cronExpression: string;
+  timezone: string;
+  templateVersion: string;
+  recipients: string[];
+  lastRunAt: string | null;
+  nextRunAt: string | null;
+  lastStatus: string | null;
+  lastError: string | null;
+  updatedAt: string | null;
+  isDraft?: boolean;
+}
+
+export interface ScheduleRun {
+  id: string;
+  runAt?: string;
+  scheduleName?: string;
+  scheduleId?: string;
+  triggerType?: string;
+  cadence?: string;
+  period?: {
+    displayLabel?: string;
+  };
+  status: string;
+  error?: string;
+  jobId?: string;
+}
+
+export interface TemplateVersionEntry {
+  versionId: string;
+  originalFilename?: string;
+  createdAt?: string;
+}
+
+export interface ScheduleManagerModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  client?: ClientTenant | null;
+  isAdmin?: boolean;
+}
+
+const CADENCE_OPTIONS: CadenceOption[] = [
   {
     id: 'monthly',
     label: 'Monthly Cadence',
@@ -37,20 +93,19 @@ const CADENCE_OPTIONS = [
   },
 ];
 
-export default function ScheduleManagerModal({ isOpen, onClose, client, isAdmin }) {
-  const [loading, setLoading] = useState(false);
+export default function ScheduleManagerModal({ isOpen, onClose, client, isAdmin = false }: ScheduleManagerModalProps) {
+  const [, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [triggering, setTriggering] = useState(false);
-  const [errorMsg, setErrorMsg] = useState(null);
-  const [successMsg, setSuccessMsg] = useState(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [isInitializing, setIsInitializing] = useState(false);
 
-  const [schedules, setSchedules] = useState([]);
-  const [selectedScheduleId, setSelectedScheduleId] = useState(null);
-  const [runs, setRuns] = useState([]);
-  const [templateVersions, setTemplateVersions] = useState([]);
+  const [schedules, setSchedules] = useState<QbrSchedule[]>([]);
+  const [selectedScheduleId, setSelectedScheduleId] = useState<string | null>(null);
+  const [runs, setRuns] = useState<ScheduleRun[]>([]);
+  const [templateVersions, setTemplateVersions] = useState<TemplateVersionEntry[]>([]);
   const [newRecipient, setNewRecipient] = useState('');
-  const [tzSearch, setTzSearch] = useState('');
 
   // Active schedule being inspected/edited
   const activeSchedule = useMemo(() => {
@@ -59,20 +114,19 @@ export default function ScheduleManagerModal({ isOpen, onClose, client, isAdmin 
   }, [schedules, selectedScheduleId]);
 
   // System supported timezones
-  const supportedTimezones = useMemo(() => {
+  const supportedTimezones = useMemo<string[]>(() => {
     try {
-      if (typeof Intl !== 'undefined' && typeof Intl.supportedValuesOf === 'function') {
-        return Intl.supportedValuesOf('timeZone');
+      const intlWithSupportedValues = Intl as unknown as {
+        supportedValuesOf?: (key: 'timeZone') => string[];
+      };
+      if (typeof Intl !== 'undefined' && typeof intlWithSupportedValues.supportedValuesOf === 'function') {
+        return intlWithSupportedValues.supportedValuesOf('timeZone');
       }
-    } catch (_) {}
+    } catch {
+      // fallback below
+    }
     return ['Asia/Kolkata', 'UTC', 'America/New_York', 'America/Los_Angeles', 'Europe/London', 'Asia/Tokyo', 'Asia/Dubai'];
   }, []);
-
-  const filteredTimezones = useMemo(() => {
-    if (!tzSearch) return supportedTimezones;
-    const q = tzSearch.toLowerCase();
-    return supportedTimezones.filter((tz) => tz.toLowerCase().includes(q));
-  }, [supportedTimezones, tzSearch]);
 
   const loadSchedulesAndTemplates = async () => {
     if (!client) return;
@@ -82,7 +136,11 @@ export default function ScheduleManagerModal({ isOpen, onClose, client, isAdmin 
       // 1. Fetch Schedules
       const schedRes = await apiFetch(`${API_BASE_URL}/api/v1/tenants/${encodeURIComponent(client.id)}/schedules`);
       if (schedRes.ok) {
-        const body = await schedRes.json();
+        const body = (await schedRes.json()) as {
+          initializing?: boolean;
+          schedules?: QbrSchedule[];
+          runs?: ScheduleRun[];
+        };
         setIsInitializing(Boolean(body.initializing));
         const schedList = Array.isArray(body.schedules) ? body.schedules : [];
         setSchedules(schedList);
@@ -93,19 +151,20 @@ export default function ScheduleManagerModal({ isOpen, onClose, client, isAdmin 
           setRuns(body.runs);
         }
       } else {
-        const errBody = await schedRes.json().catch(() => ({}));
+        const errBody = (await schedRes.json().catch(() => ({}))) as { error?: string };
         setErrorMsg(errBody.error || `Failed to fetch schedules (HTTP ${schedRes.status})`);
       }
 
       // 2. Fetch Templates Manifest for Version Pinning Dropdown
       const tplRes = await apiFetch(`${API_BASE_URL}/api/v1/tenants/${encodeURIComponent(client.id)}/templates`);
       if (tplRes.ok) {
-        const tplBody = await tplRes.json();
+        const tplBody = (await tplRes.json()) as { manifest?: { versions?: TemplateVersionEntry[] } };
         const vers = tplBody.manifest?.versions || [];
         setTemplateVersions(vers);
       }
     } catch (err) {
-      setErrorMsg('Network error: ' + err.message);
+      const msg = err instanceof Error ? err.message : String(err);
+      setErrorMsg('Network error: ' + msg);
     } finally {
       setLoading(false);
     }
@@ -121,7 +180,7 @@ export default function ScheduleManagerModal({ isOpen, onClose, client, isAdmin 
 
   const handleCreateNewSchedule = () => {
     if (!isAdmin) return;
-    const newDraft = {
+    const newDraft: QbrSchedule = {
       id: `draft_${Date.now()}`,
       name: 'New Scheduled QBR',
       enabled: true,
@@ -141,7 +200,7 @@ export default function ScheduleManagerModal({ isOpen, onClose, client, isAdmin 
     setSelectedScheduleId(newDraft.id);
   };
 
-  const handleUpdateActiveField = (field, value) => {
+  const handleUpdateActiveField = <K extends keyof QbrSchedule>(field: K, value: QbrSchedule[K]) => {
     if (!isAdmin || !activeSchedule) return;
     setSchedules((prev) =>
       prev.map((s) => (s.id === activeSchedule.id ? { ...s, [field]: value } : s))
@@ -167,7 +226,7 @@ export default function ScheduleManagerModal({ isOpen, onClose, client, isAdmin 
         body: JSON.stringify(payload),
       });
 
-      const body = await res.json().catch(() => ({}));
+      const body = (await res.json().catch(() => ({}))) as { schedule?: QbrSchedule; error?: string };
       if (res.ok) {
         setSuccessMsg(`Schedule "${body.schedule?.name || activeSchedule.name}" saved successfully.`);
         await loadSchedulesAndTemplates();
@@ -182,7 +241,8 @@ export default function ScheduleManagerModal({ isOpen, onClose, client, isAdmin 
         }
       }
     } catch (err) {
-      setErrorMsg('Failed to save schedule: ' + err.message);
+      const msg = err instanceof Error ? err.message : String(err);
+      setErrorMsg('Failed to save schedule: ' + msg);
     } finally {
       setSaving(false);
     }
@@ -200,11 +260,12 @@ export default function ScheduleManagerModal({ isOpen, onClose, client, isAdmin 
         { method: 'POST' }
       );
 
-      const body = await res.json().catch(() => ({}));
+      const body = (await res.json().catch(() => ({}))) as { run?: ScheduleRun; error?: string };
       if (res.ok) {
         setSuccessMsg('Ad-hoc report generation executed successfully.');
         if (body.run) {
-          setRuns((prev) => [body.run, ...prev]);
+          const createdRun = body.run;
+          setRuns((prev) => [createdRun, ...prev]);
         }
         await loadSchedulesAndTemplates();
       } else {
@@ -217,7 +278,8 @@ export default function ScheduleManagerModal({ isOpen, onClose, client, isAdmin 
         }
       }
     } catch (err) {
-      setErrorMsg('Failed to execute Run Now: ' + err.message);
+      const msg = err instanceof Error ? err.message : String(err);
+      setErrorMsg('Failed to execute Run Now: ' + msg);
     } finally {
       setTriggering(false);
     }
@@ -246,17 +308,18 @@ export default function ScheduleManagerModal({ isOpen, onClose, client, isAdmin 
         setSuccessMsg('Schedule deleted successfully.');
         await loadSchedulesAndTemplates();
       } else {
-        const body = await res.json().catch(() => ({}));
+        const body = (await res.json().catch(() => ({}))) as { error?: string };
         setErrorMsg(body.error || 'Failed to delete schedule.');
       }
     } catch (err) {
-      setErrorMsg('Error deleting schedule: ' + err.message);
+      const msg = err instanceof Error ? err.message : String(err);
+      setErrorMsg('Error deleting schedule: ' + msg);
     } finally {
       setSaving(false);
     }
   };
 
-  const handleAddRecipient = (e) => {
+  const handleAddRecipient = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const clean = newRecipient.trim();
     if (!clean || !activeSchedule) return;
@@ -267,10 +330,13 @@ export default function ScheduleManagerModal({ isOpen, onClose, client, isAdmin 
     setNewRecipient('');
   };
 
-  const handleRemoveRecipient = (emailToRemove) => {
+  const handleRemoveRecipient = (emailToRemove: string) => {
     if (!isAdmin || !activeSchedule) return;
     const cur = activeSchedule.recipients || [];
-    handleUpdateActiveField('recipients', cur.filter((e) => e !== emailToRemove));
+    handleUpdateActiveField(
+      'recipients',
+      cur.filter((e) => e !== emailToRemove)
+    );
   };
 
   return (
@@ -290,7 +356,15 @@ export default function ScheduleManagerModal({ isOpen, onClose, client, isAdmin 
         }}
       >
         {/* Header */}
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid #e2e8f0', paddingBottom: '0.85rem' }}>
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            borderBottom: '1px solid #e2e8f0',
+            paddingBottom: '0.85rem',
+          }}
+        >
           <div>
             <h2 style={{ fontSize: '1.25rem', fontWeight: 700, margin: 0, color: '#0f172a' }}>
               📅 Automated QBR Scheduling &amp; Cadence Manager
@@ -317,20 +391,54 @@ export default function ScheduleManagerModal({ isOpen, onClose, client, isAdmin 
 
         {/* Notices */}
         {isInitializing && (
-          <div style={{ padding: '0.65rem 0.85rem', background: '#eff6ff', color: '#1e40af', borderRadius: '6px', fontSize: '0.825rem', margin: '0.75rem 0 0', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+          <div
+            style={{
+              padding: '0.65rem 0.85rem',
+              background: '#eff6ff',
+              color: '#1e40af',
+              borderRadius: '6px',
+              fontSize: '0.825rem',
+              margin: '0.75rem 0 0',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '0.5rem',
+            }}
+          >
             <span>⏳</span>
-            <span>The scheduler engine is currently initializing standing schedules across clusters. Controls will become active momentarily.</span>
+            <span>
+              The scheduler engine is currently initializing standing schedules across clusters. Controls will become active momentarily.
+            </span>
           </div>
         )}
 
         {errorMsg && (
-          <div style={{ padding: '0.65rem 0.85rem', background: '#fef2f2', color: '#991b1b', borderRadius: '6px', fontSize: '0.825rem', margin: '0.75rem 0 0', border: '1px solid #fecaca' }}>
+          <div
+            style={{
+              padding: '0.65rem 0.85rem',
+              background: '#fef2f2',
+              color: '#991b1b',
+              borderRadius: '6px',
+              fontSize: '0.825rem',
+              margin: '0.75rem 0 0',
+              border: '1px solid #fecaca',
+            }}
+          >
             ⚠️ {errorMsg}
           </div>
         )}
 
         {successMsg && (
-          <div style={{ padding: '0.65rem 0.85rem', background: '#f0fdf4', color: '#166534', borderRadius: '6px', fontSize: '0.825rem', margin: '0.75rem 0 0', border: '1px solid #bbf7d0' }}>
+          <div
+            style={{
+              padding: '0.65rem 0.85rem',
+              background: '#f0fdf4',
+              color: '#166534',
+              borderRadius: '6px',
+              fontSize: '0.825rem',
+              margin: '0.75rem 0 0',
+              border: '1px solid #bbf7d0',
+            }}
+          >
             ✅ {successMsg}
           </div>
         )}
@@ -338,7 +446,17 @@ export default function ScheduleManagerModal({ isOpen, onClose, client, isAdmin 
         {/* Modal Body */}
         <div style={{ flex: 1, overflowY: 'auto', padding: '1rem 0', display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
           {/* Schedule Selector & Add Button */}
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: '#f8fafc', padding: '0.65rem 0.85rem', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              background: '#f8fafc',
+              padding: '0.65rem 0.85rem',
+              borderRadius: '8px',
+              border: '1px solid #e2e8f0',
+            }}
+          >
             <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
               <span style={{ fontSize: '0.825rem', fontWeight: 600, color: '#475569' }}>Schedules:</span>
               {schedules.map((s) => (
@@ -388,7 +506,17 @@ export default function ScheduleManagerModal({ isOpen, onClose, client, isAdmin 
           </div>
 
           {activeSchedule && (
-            <div style={{ border: '1px solid #e2e8f0', borderRadius: '8px', padding: '1rem', background: '#ffffff', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+            <div
+              style={{
+                border: '1px solid #e2e8f0',
+                borderRadius: '8px',
+                padding: '1rem',
+                background: '#ffffff',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '1rem',
+              }}
+            >
               {/* Schedule Title & Enable Toggle */}
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <div style={{ flex: 1, marginRight: '1rem' }}>
@@ -400,7 +528,14 @@ export default function ScheduleManagerModal({ isOpen, onClose, client, isAdmin 
                     disabled={!isAdmin}
                     value={activeSchedule.name || ''}
                     onChange={(e) => handleUpdateActiveField('name', e.target.value)}
-                    style={{ width: '100%', padding: '0.4rem 0.6rem', fontSize: '0.9rem', borderRadius: '6px', border: '1px solid #cbd5e1', marginTop: '0.2rem' }}
+                    style={{
+                      width: '100%',
+                      padding: '0.4rem 0.6rem',
+                      fontSize: '0.9rem',
+                      borderRadius: '6px',
+                      border: '1px solid #cbd5e1',
+                      marginTop: '0.2rem',
+                    }}
                   />
                 </div>
 
@@ -420,7 +555,16 @@ export default function ScheduleManagerModal({ isOpen, onClose, client, isAdmin 
 
               {/* Cadence Selection */}
               <div>
-                <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, color: '#64748b', textTransform: 'uppercase', marginBottom: '0.35rem' }}>
+                <label
+                  style={{
+                    display: 'block',
+                    fontSize: '0.75rem',
+                    fontWeight: 600,
+                    color: '#64748b',
+                    textTransform: 'uppercase',
+                    marginBottom: '0.35rem',
+                  }}
+                >
                   Cadence &amp; Recurrence Model
                 </label>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.5rem' }}>
@@ -461,7 +605,15 @@ export default function ScheduleManagerModal({ isOpen, onClose, client, isAdmin 
                     value={activeSchedule.cronExpression || ''}
                     onChange={(e) => handleUpdateActiveField('cronExpression', e.target.value)}
                     placeholder="e.g. 0 6 1 * *"
-                    style={{ width: '100%', padding: '0.4rem 0.6rem', fontSize: '0.85rem', fontFamily: 'monospace', borderRadius: '6px', border: '1px solid #cbd5e1', marginTop: '0.2rem' }}
+                    style={{
+                      width: '100%',
+                      padding: '0.4rem 0.6rem',
+                      fontSize: '0.85rem',
+                      fontFamily: 'monospace',
+                      borderRadius: '6px',
+                      border: '1px solid #cbd5e1',
+                      marginTop: '0.2rem',
+                    }}
                   />
                   <div style={{ fontSize: '0.72rem', color: '#64748b', marginTop: '0.2rem' }}>
                     Sub-daily cron schedules (e.g. hourly or minute-interval) are strictly rejected to prevent server OOM.
@@ -480,12 +632,21 @@ export default function ScheduleManagerModal({ isOpen, onClose, client, isAdmin 
                     disabled={!isAdmin}
                     value={activeSchedule.templateVersion || 'latest'}
                     onChange={(e) => handleUpdateActiveField('templateVersion', e.target.value)}
-                    style={{ width: '100%', padding: '0.4rem 0.6rem', fontSize: '0.85rem', borderRadius: '6px', border: '1px solid #cbd5e1', marginTop: '0.2rem', background: '#ffffff' }}
+                    style={{
+                      width: '100%',
+                      padding: '0.4rem 0.6rem',
+                      fontSize: '0.85rem',
+                      borderRadius: '6px',
+                      border: '1px solid #cbd5e1',
+                      marginTop: '0.2rem',
+                      background: '#ffffff',
+                    }}
                   >
                     <option value="latest">Latest Active Template (Auto-Update)</option>
                     {templateVersions.map((v) => (
                       <option key={v.versionId} value={v.versionId}>
-                        Pinned: {v.versionId} — {v.originalFilename || 'Uploaded Template'} ({v.createdAt ? new Date(v.createdAt).toLocaleDateString() : 'Active'})
+                        Pinned: {v.versionId} — {v.originalFilename || 'Uploaded Template'} (
+                        {v.createdAt ? new Date(v.createdAt).toLocaleDateString() : 'Active'})
                       </option>
                     ))}
                   </select>
@@ -500,7 +661,15 @@ export default function ScheduleManagerModal({ isOpen, onClose, client, isAdmin 
                     disabled={!isAdmin}
                     value={activeSchedule.timezone || 'Asia/Kolkata'}
                     onChange={(e) => handleUpdateActiveField('timezone', e.target.value)}
-                    style={{ width: '100%', padding: '0.4rem 0.6rem', fontSize: '0.85rem', borderRadius: '6px', border: '1px solid #cbd5e1', marginTop: '0.2rem', background: '#ffffff' }}
+                    style={{
+                      width: '100%',
+                      padding: '0.4rem 0.6rem',
+                      fontSize: '0.85rem',
+                      borderRadius: '6px',
+                      border: '1px solid #cbd5e1',
+                      marginTop: '0.2rem',
+                      background: '#ffffff',
+                    }}
                   >
                     {supportedTimezones.map((tz) => (
                       <option key={tz} value={tz}>
@@ -513,7 +682,16 @@ export default function ScheduleManagerModal({ isOpen, onClose, client, isAdmin 
 
               {/* Alert Recipients */}
               <div>
-                <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, color: '#64748b', textTransform: 'uppercase', marginBottom: '0.35rem' }}>
+                <label
+                  style={{
+                    display: 'block',
+                    fontSize: '0.75rem',
+                    fontWeight: 600,
+                    color: '#64748b',
+                    textTransform: 'uppercase',
+                    marginBottom: '0.35rem',
+                  }}
+                >
                   Failure &amp; Completion Alert Recipients
                 </label>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem', marginBottom: '0.4rem' }}>
@@ -559,7 +737,14 @@ export default function ScheduleManagerModal({ isOpen, onClose, client, isAdmin 
                     />
                     <button
                       type="submit"
-                      style={{ padding: '0.35rem 0.75rem', borderRadius: '6px', border: '1px solid #cbd5e1', background: '#f8fafc', fontSize: '0.825rem', cursor: 'pointer' }}
+                      style={{
+                        padding: '0.35rem 0.75rem',
+                        borderRadius: '6px',
+                        border: '1px solid #cbd5e1',
+                        background: '#f8fafc',
+                        fontSize: '0.825rem',
+                        cursor: 'pointer',
+                      }}
                     >
                       Add
                     </button>
@@ -592,9 +777,7 @@ export default function ScheduleManagerModal({ isOpen, onClose, client, isAdmin 
                       <td style={{ padding: '0.45rem 0.65rem', color: '#334155' }}>
                         {r.runAt ? new Date(r.runAt).toLocaleString() : 'N/A'}
                       </td>
-                      <td style={{ padding: '0.45rem 0.65rem', color: '#475569' }}>
-                        {r.scheduleName || r.scheduleId || 'Default'}
-                      </td>
+                      <td style={{ padding: '0.45rem 0.65rem', color: '#475569' }}>{r.scheduleName || r.scheduleId || 'Default'}</td>
                       <td style={{ padding: '0.45rem 0.65rem', color: '#475569' }}>
                         {r.triggerType === 'MANUAL' ? '⚡ Ad-Hoc' : '⏰ Scheduled Cron'}
                       </td>
@@ -612,27 +795,23 @@ export default function ScheduleManagerModal({ isOpen, onClose, client, isAdmin 
                               r.status === 'SUCCESS'
                                 ? '#dcfce7'
                                 : r.status === 'FAILED'
-                                ? '#fee2e2'
-                                : r.status === 'PENDING'
-                                ? '#fef9c3'
-                                : '#f1f5f9',
+                                  ? '#fee2e2'
+                                  : r.status === 'PENDING'
+                                    ? '#fef9c3'
+                                    : '#f1f5f9',
                             color:
                               r.status === 'SUCCESS'
                                 ? '#166534'
                                 : r.status === 'FAILED'
-                                ? '#991b1b'
-                                : r.status === 'PENDING'
-                                ? '#854d0e'
-                                : '#475569',
+                                  ? '#991b1b'
+                                  : r.status === 'PENDING'
+                                    ? '#854d0e'
+                                    : '#475569',
                           }}
                         >
                           {r.status}
                         </span>
-                        {r.error && (
-                          <div style={{ fontSize: '0.7rem', color: '#dc2626', marginTop: '0.15rem' }}>
-                            {r.error}
-                          </div>
-                        )}
+                        {r.error && <div style={{ fontSize: '0.7rem', color: '#dc2626', marginTop: '0.15rem' }}>{r.error}</div>}
                       </td>
                       <td style={{ padding: '0.45rem 0.65rem' }}>
                         {r.jobId ? (
@@ -664,7 +843,15 @@ export default function ScheduleManagerModal({ isOpen, onClose, client, isAdmin 
         </div>
 
         {/* Action Footer */}
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderTop: '1px solid #e2e8f0', paddingTop: '0.85rem' }}>
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            borderTop: '1px solid #e2e8f0',
+            paddingTop: '0.85rem',
+          }}
+        >
           <div>
             {isAdmin && activeSchedule && (
               <button

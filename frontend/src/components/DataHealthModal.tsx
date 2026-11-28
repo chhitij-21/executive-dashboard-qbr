@@ -1,4 +1,4 @@
-// frontend/src/components/DataHealthModal.jsx
+// frontend/src/components/DataHealthModal.tsx
 // ─────────────────────────────────────────────────────────────────────────────
 // Enterprise Data Health & Invariant Telemetry Panel (Item #12)
 // Displays mathematical conservation checks, data hygiene issues,
@@ -7,22 +7,87 @@
 
 import React, { useState, useEffect } from 'react';
 import { API_BASE_URL, apiFetch } from '../config/api';
+import type { QbrData } from '../../../shared/types/qbr';
 
-export default function DataHealthModal({ isOpen, onClose, qbrData, activeJobId }) {
-  const [activeTab, setActiveTab] = useState('invariants');
-  const [healthData, setHealthData] = useState(null);
-  const [loading, setLoading] = useState(false);
-  const [errorMsg, setErrorMsg] = useState(null);
+export type HealthTab = 'invariants' | 'issues' | 'recommendations';
+export type HealthStatus = 'HEALTHY' | 'WARNING' | 'CRITICAL' | string;
+export type ExportFormat = 'xlsx' | 'pdf';
+
+export interface InvariantCheck {
+  id: string;
+  name: string;
+  formula: string;
+  expected: unknown;
+  actual: unknown;
+  passed: boolean;
+  detail: string;
+}
+
+export interface HealthIssue {
+  id: string;
+  severity: 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW' | string;
+  sheetName: string;
+  rowNumber: number | string;
+  fieldName: string;
+  rawValue?: unknown;
+  message: string;
+}
+
+export interface HealthRecommendation {
+  priority: 'P0' | 'P1' | 'P2' | string;
+  title: string;
+  description: string;
+}
+
+export interface HealthReport {
+  status: HealthStatus;
+  score: number;
+  evaluatedAt?: string;
+  invariants: {
+    total: number;
+    passed: number;
+    failed: number;
+    checks: InvariantCheck[];
+  };
+  metrics?: {
+    inventoryCompleteness?: number;
+    incidentHygiene?: number;
+    anomaliesCount?: number;
+  };
+  issues: HealthIssue[];
+  recommendations: HealthRecommendation[];
+}
+
+export interface RowSnapshotPayload {
+  sheetName: string;
+  rowNumber: number | string;
+  fieldName: string;
+  rawValue?: unknown;
+  rowSnapshot: Record<string, unknown>;
+}
+
+export interface DataHealthModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  qbrData?: QbrData | null;
+  activeJobId?: string | null;
+}
+
+export default function DataHealthModal({ isOpen, onClose, qbrData: _qbrData, activeJobId }: DataHealthModalProps) {
+  const [activeTab, setActiveTab] = useState<HealthTab>('invariants');
+  const [healthData, setHealthData] = useState<HealthReport | null>(null);
+  const [, setLoading] = useState(false);
+  const [, setErrorMsg] = useState<string | null>(null);
 
   // Lazy row snapshot state
-  const [selectedIssue, setSelectedIssue] = useState(null);
-  const [rowSnapshot, setRowSnapshot] = useState(null);
+  const [selectedIssue, setSelectedIssue] = useState<HealthIssue | null>(null);
+  const [rowSnapshot, setRowSnapshot] = useState<RowSnapshotPayload | null>(null);
   const [loadingSnapshot, setLoadingSnapshot] = useState(false);
-  const [snapshotCache, setSnapshotCache] = useState({});
+  const [snapshotCache, setSnapshotCache] = useState<Record<string, RowSnapshotPayload>>({});
   const [copiedRow, setCopiedRow] = useState(false);
 
   // Export states
-  const [exportingFormat, setExportingFormat] = useState(null);
+  const [exportingFormat, setExportingFormat] = useState<ExportFormat | null>(null);
 
   // Invalidate stale cache on activeJobId change (dataset refresh)
   useEffect(() => {
@@ -45,14 +110,15 @@ export default function DataHealthModal({ isOpen, onClose, qbrData, activeJobId 
         const query = activeJobId ? `?jobId=${encodeURIComponent(activeJobId)}` : '';
         const res = await apiFetch(`${API_BASE_URL}/api/v1/data-health${query}`);
         if (res.ok) {
-          const body = await res.json();
+          const body = (await res.json()) as { health?: HealthReport };
           if (body.health) {
             setHealthData(body.health);
             return;
           }
         }
       } catch (err) {
-        console.warn('[DataHealthModal] Could not fetch server health:', err.message);
+        const msg = err instanceof Error ? err.message : String(err);
+        console.warn('[DataHealthModal] Could not fetch server health:', msg);
       } finally {
         setLoading(false);
       }
@@ -63,7 +129,7 @@ export default function DataHealthModal({ isOpen, onClose, qbrData, activeJobId 
 
   if (!isOpen) return null;
 
-  const health = healthData || {
+  const health: HealthReport = healthData || {
     status: 'HEALTHY',
     score: 100,
     evaluatedAt: new Date().toISOString(),
@@ -73,7 +139,7 @@ export default function DataHealthModal({ isOpen, onClose, qbrData, activeJobId 
     recommendations: [],
   };
 
-  const handleSelectIssue = async (issue) => {
+  const handleSelectIssue = async (issue: HealthIssue) => {
     setSelectedIssue(issue);
     setCopiedRow(false);
 
@@ -88,7 +154,7 @@ export default function DataHealthModal({ isOpen, onClose, qbrData, activeJobId 
       const query = `?jobId=${encodeURIComponent(activeJobId || 'latest')}`;
       const res = await apiFetch(`${API_BASE_URL}/api/v1/data-health/issue/${encodeURIComponent(issue.id)}${query}`);
       if (res.ok) {
-        const data = await res.json();
+        const data = (await res.json()) as RowSnapshotPayload;
         if (data.rowSnapshot) {
           setRowSnapshot(data);
           setSnapshotCache((prev) => ({ ...prev, [cacheKey]: data }));
@@ -96,7 +162,7 @@ export default function DataHealthModal({ isOpen, onClose, qbrData, activeJobId 
         }
       }
       // Fallback preview
-      const fallback = {
+      const fallback: RowSnapshotPayload = {
         sheetName: issue.sheetName,
         rowNumber: issue.rowNumber,
         fieldName: issue.fieldName,
@@ -112,13 +178,14 @@ export default function DataHealthModal({ isOpen, onClose, qbrData, activeJobId 
       setRowSnapshot(fallback);
       setSnapshotCache((prev) => ({ ...prev, [cacheKey]: fallback }));
     } catch (err) {
-      console.warn('Failed to lazy load snapshot:', err.message);
+      const msg = err instanceof Error ? err.message : String(err);
+      console.warn('Failed to lazy load snapshot:', msg);
     } finally {
       setLoadingSnapshot(false);
     }
   };
 
-  const handleExport = async (format) => {
+  const handleExport = async (format: ExportFormat) => {
     setExportingFormat(format);
     try {
       const query = activeJobId ? `&jobId=${encodeURIComponent(activeJobId)}` : '';
@@ -146,7 +213,8 @@ export default function DataHealthModal({ isOpen, onClose, qbrData, activeJobId 
       a.remove();
       window.URL.revokeObjectURL(downloadUrl);
     } catch (err) {
-      alert(`Export Error: ${err.message}`);
+      const msg = err instanceof Error ? err.message : String(err);
+      alert(`Export Error: ${msg}`);
     } finally {
       setExportingFormat(null);
     }
@@ -159,7 +227,7 @@ export default function DataHealthModal({ isOpen, onClose, qbrData, activeJobId 
     setTimeout(() => setCopiedRow(false), 2000);
   };
 
-  const getStatusBadge = (status) => {
+  const getStatusBadge = (status: HealthStatus) => {
     if (status === 'HEALTHY') return { bg: '#dcfce7', color: '#15803d', label: '🟢 HEALTHY' };
     if (status === 'WARNING') return { bg: '#fef3c7', color: '#b45309', label: '🟡 WARNING' };
     return { bg: '#fee2e2', color: '#b91c1c', label: '🔴 CRITICAL' };
@@ -300,7 +368,13 @@ export default function DataHealthModal({ isOpen, onClose, qbrData, activeJobId 
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
               <div style={{ display: 'flex', alignItems: 'baseline', gap: '0.75rem' }}>
-                <span style={{ fontSize: '2.5rem', fontWeight: 800, color: health.score >= 90 ? '#15803d' : health.score >= 70 ? '#b45309' : '#b91c1c' }}>
+                <span
+                  style={{
+                    fontSize: '2.5rem',
+                    fontWeight: 800,
+                    color: health.score >= 90 ? '#15803d' : health.score >= 70 ? '#b45309' : '#b91c1c',
+                  }}
+                >
                   {health.score}%
                 </span>
                 <span
@@ -576,7 +650,8 @@ export default function DataHealthModal({ isOpen, onClose, qbrData, activeJobId 
                               color: '#9a3412',
                             }}
                           >
-                            <strong>⚠️ Offending Attribute:</strong> <code>{selectedIssue.fieldName}</code> = <code>{String(selectedIssue.rawValue ?? 'NULL/EMPTY')}</code>
+                            <strong>⚠️ Offending Attribute:</strong> <code>{selectedIssue.fieldName}</code> ={' '}
+                            <code>{String(selectedIssue.rawValue ?? 'NULL/EMPTY')}</code>
                           </div>
 
                           <div style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '6px', overflow: 'hidden' }}>
@@ -592,10 +667,23 @@ export default function DataHealthModal({ isOpen, onClose, qbrData, activeJobId 
                                         background: isOffending ? '#fee2e2' : 'transparent',
                                       }}
                                     >
-                                      <td style={{ padding: '0.4rem 0.6rem', fontWeight: 600, color: isOffending ? '#b91c1c' : '#475569', width: '35%' }}>
+                                      <td
+                                        style={{
+                                          padding: '0.4rem 0.6rem',
+                                          fontWeight: 600,
+                                          color: isOffending ? '#b91c1c' : '#475569',
+                                          width: '35%',
+                                        }}
+                                      >
                                         {key}
                                       </td>
-                                      <td style={{ padding: '0.4rem 0.6rem', color: isOffending ? '#b91c1c' : '#1e293b', fontWeight: isOffending ? 700 : 400 }}>
+                                      <td
+                                        style={{
+                                          padding: '0.4rem 0.6rem',
+                                          color: isOffending ? '#b91c1c' : '#1e293b',
+                                          fontWeight: isOffending ? 700 : 400,
+                                        }}
+                                      >
                                         {String(val ?? 'NULL')}
                                       </td>
                                     </tr>

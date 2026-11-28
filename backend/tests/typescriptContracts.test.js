@@ -263,6 +263,10 @@ describe('Phase 1 TypeScript + Zod Shared Contracts', () => {
       ['frontend/src/components/ExcelAnalyzer.tsx', 'frontend/src/components/ExcelAnalyzer.jsx'],
       ['frontend/src/components/ReportHistory.tsx', 'frontend/src/components/ReportHistory.jsx'],
       ['frontend/src/components/SiteInspector.tsx', 'frontend/src/components/SiteInspector.jsx'],
+      ['frontend/src/components/MFASetup.tsx', 'frontend/src/components/MFASetup.jsx'],
+      ['frontend/src/components/DataHealthModal.tsx', 'frontend/src/components/DataHealthModal.jsx'],
+      ['frontend/src/components/ScheduleManagerModal.tsx', 'frontend/src/components/ScheduleManagerModal.jsx'],
+      ['frontend/src/components/AIChatbot.tsx', 'frontend/src/components/AIChatbot.jsx'],
     ];
 
     for (const [tsRel, legacyRel] of pairs) {
