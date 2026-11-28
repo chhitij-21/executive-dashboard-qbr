@@ -1,54 +1,42 @@
-// frontend/src/components/ClientManager.jsx
+// frontend/src/components/ClientManager.tsx
 import React, { useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { API_BASE_URL, apiFetch } from '../config/api';
 import MFASetup from './MFASetup';
 import ScheduleManagerModal from './ScheduleManagerModal';
+import type { ClientTenant } from '../../../shared/types/qbr';
 
-export default function ClientManager() {
-  const { clients, activeClient, activeLocation, setActiveClient, setActiveLocation, refreshClients, isAdmin, isBackendOffline } = useAuth();
-  const [showAddModal, setShowAddModal] = useState(false);
-  const [showScheduleModal, setShowScheduleModal] = useState(false);
-  const [selectedClientForSchedule, setSelectedClientForSchedule] = useState(null);
-  const [newClient, setNewClient] = useState({
-    name: '',
-    code: '',
-    logo: '🏢',
-    locationsStr: 'All Locations, Bangalore, Delhi',
-    description: '',
-  });
+interface ManagedClient extends ClientTenant {
+  status?: 'active' | 'inactive' | string;
+  description?: string;
+  ruleConfigFile?: string;
+  lastScheduleStatus?: string;
+  hasScheduleFailure?: boolean;
+}
 
-  const [locationInputs, setLocationInputs] = useState({});
-  const [errorMsg, setErrorMsg] = useState(null);
+interface TemplateVersionItem {
+  versionId: string;
+  filename?: string;
+  sizeBytes?: number;
+  uploadedBy?: string;
+  isActive?: boolean;
+}
 
-  const [showRulesModal, setShowRulesModal] = useState(false);
-  const [editingRulesYaml, setEditingRulesYaml] = useState('');
-  const [loadingRules, setLoadingRules] = useState(false);
-  const [savingRules, setSavingRules] = useState(false);
-  const [rulesSuccessMsg, setRulesSuccessMsg] = useState(null);
-  const [rulesErrorMsg, setRulesErrorMsg] = useState(null);
-  const [selectedClientForRules, setSelectedClientForRules] = useState(null);
+interface NewClientForm {
+  name: string;
+  code: string;
+  logo: string;
+  locationsStr: string;
+  description: string;
+}
 
-  // ── Tenant Whitelabel Branding & Template State (Item #8) ────────────────────
-  const [showBrandingModal, setShowBrandingModal] = useState(false);
-  const [selectedClientForBranding, setSelectedClientForBranding] = useState(null);
-  const [brandingForm, setBrandingForm] = useState({
-    slaTarget: 99.3,
-    logo: '',
-    primaryColor: '#1e3a8a',
-    secondaryColor: '#3b82f6',
-    accentColor: '#10b981',
-  });
-  const [brandingSuccessMsg, setBrandingSuccessMsg] = useState(null);
-  const [brandingErrorMsg, setBrandingErrorMsg] = useState(null);
-  const [savingBranding, setSavingBranding] = useState(false);
-  const [uploadingTemplate, setUploadingTemplate] = useState(false);
-  const [templateSuccessMsg, setTemplateSuccessMsg] = useState(null);
-  const [templateVersions, setTemplateVersions] = useState([]);
-  const [activeTemplateVersionId, setActiveTemplateVersionId] = useState(null);
-  const [isGlobalFallback, setIsGlobalFallback] = useState(false);
-  const [loadingTemplates, setLoadingTemplates] = useState(false);
-  const [templateActionMsg, setTemplateActionMsg] = useState(null);
+interface BrandingFormState {
+  slaTarget: number | string;
+  logo: string;
+  primaryColor: string;
+  secondaryColor: string;
+  accentColor: string;
+}
 
 const DEFAULT_RULES_YAML = `# Global business rules configuration
 # All values are configurable — no hardcoding in application code.
@@ -82,7 +70,62 @@ incident_severity_values:
   minor:    ["P3", "Minor", "MINOR", "Low", "LOW", "3"]
 `;
 
-  const handleOpenRulesModal = async (client) => {
+export default function ClientManager() {
+  const {
+    clients,
+    activeClient,
+    activeLocation,
+    setActiveClient,
+    setActiveLocation,
+    refreshClients,
+    isAdmin,
+  } = useAuth();
+  const managedClients = clients as ManagedClient[];
+
+  const [showAddModal, setShowAddModal] = useState(false);
+  const [showScheduleModal, setShowScheduleModal] = useState(false);
+  const [selectedClientForSchedule, setSelectedClientForSchedule] = useState<ManagedClient | null>(null);
+  const [newClient, setNewClient] = useState<NewClientForm>({
+    name: '',
+    code: '',
+    logo: '🏢',
+    locationsStr: 'All Locations, Bangalore, Delhi',
+    description: '',
+  });
+
+  const [locationInputs, setLocationInputs] = useState<Record<string, string>>({});
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const [showRulesModal, setShowRulesModal] = useState(false);
+  const [editingRulesYaml, setEditingRulesYaml] = useState('');
+  const [loadingRules, setLoadingRules] = useState(false);
+  const [savingRules, setSavingRules] = useState(false);
+  const [rulesSuccessMsg, setRulesSuccessMsg] = useState<string | null>(null);
+  const [rulesErrorMsg, setRulesErrorMsg] = useState<string | null>(null);
+  const [selectedClientForRules, setSelectedClientForRules] = useState<ManagedClient | null>(null);
+
+  // ── Tenant Whitelabel Branding & Template State (Item #8) ────────────────────
+  const [showBrandingModal, setShowBrandingModal] = useState(false);
+  const [selectedClientForBranding, setSelectedClientForBranding] = useState<ManagedClient | null>(null);
+  const [brandingForm, setBrandingForm] = useState<BrandingFormState>({
+    slaTarget: 99.3,
+    logo: '',
+    primaryColor: '#1e3a8a',
+    secondaryColor: '#3b82f6',
+    accentColor: '#10b981',
+  });
+  const [brandingSuccessMsg, setBrandingSuccessMsg] = useState<string | null>(null);
+  const [brandingErrorMsg, setBrandingErrorMsg] = useState<string | null>(null);
+  const [savingBranding, setSavingBranding] = useState(false);
+  const [uploadingTemplate, setUploadingTemplate] = useState(false);
+  const [templateSuccessMsg, setTemplateSuccessMsg] = useState<string | null>(null);
+  const [templateVersions, setTemplateVersions] = useState<TemplateVersionItem[]>([]);
+  const [activeTemplateVersionId, setActiveTemplateVersionId] = useState<string | null>(null);
+  const [isGlobalFallback, setIsGlobalFallback] = useState(false);
+  const [loadingTemplates, setLoadingTemplates] = useState(false);
+  const [templateActionMsg, setTemplateActionMsg] = useState<string | null>(null);
+
+  const handleOpenRulesModal = async (client: ManagedClient) => {
     setSelectedClientForRules(client);
     setRulesSuccessMsg(null);
     setRulesErrorMsg(null);
@@ -99,20 +142,21 @@ incident_severity_values:
     try {
       const res = await apiFetch(`${API_BASE_URL}/api/v1/rules`);
       if (res.ok) {
-        const json = await res.json();
+        const json = (await res.json()) as { yaml?: string };
         if (json.yaml) {
           setEditingRulesYaml(json.yaml);
           localStorage.setItem('portal_rules_yaml', json.yaml);
         }
       }
     } catch (err) {
-      console.warn('Backend rules API offline, using local rules:', err.message);
+      const msg = err instanceof Error ? err.message : String(err);
+      console.warn('Backend rules API offline, using local rules:', msg);
     } finally {
       setLoadingRules(false);
     }
   };
 
-  const handleSaveRules = async (e) => {
+  const handleSaveRules = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setRulesSuccessMsg(null);
     setRulesErrorMsg(null);
@@ -126,7 +170,7 @@ incident_severity_values:
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ yaml: editingRulesYaml }),
       });
-      const json = await res.json();
+      const json = (await res.json()) as { error?: string };
       if (!res.ok) throw new Error(json.error || 'Failed to save rules.yaml');
 
       setRulesSuccessMsg('✨ rules.yaml updated and reloaded successfully!');
@@ -135,7 +179,8 @@ incident_severity_values:
         setShowRulesModal(false);
       }, 1500);
     } catch (err) {
-      console.warn('Backend save offline, saved to session:', err.message);
+      const msg = err instanceof Error ? err.message : String(err);
+      console.warn('Backend save offline, saved to session:', msg);
       setRulesSuccessMsg('✨ rules.yaml saved to local session context!');
       setTimeout(() => {
         setRulesSuccessMsg(null);
@@ -146,25 +191,30 @@ incident_severity_values:
     }
   };
 
-  const fetchTemplates = async (clientId) => {
+  const fetchTemplates = async (clientId: string) => {
     if (!clientId) return;
     setLoadingTemplates(true);
     try {
       const res = await apiFetch(`${API_BASE_URL}/api/v1/tenants/${clientId}/templates`);
       if (res.ok) {
-        const data = await res.json();
+        const data = (await res.json()) as {
+          versions?: TemplateVersionItem[];
+          activeVersionId?: string | null;
+          isGlobalFallback?: boolean;
+        };
         setTemplateVersions(data.versions || []);
-        setActiveTemplateVersionId(data.activeVersionId);
+        setActiveTemplateVersionId(data.activeVersionId || null);
         setIsGlobalFallback(!!data.isGlobalFallback);
       }
     } catch (err) {
-      console.warn('Could not fetch templates:', err.message);
+      const msg = err instanceof Error ? err.message : String(err);
+      console.warn('Could not fetch templates:', msg);
     } finally {
       setLoadingTemplates(false);
     }
   };
 
-  const handleOpenBrandingModal = async (client) => {
+  const handleOpenBrandingModal = async (client: ManagedClient) => {
     setSelectedClientForBranding(client);
     setBrandingSuccessMsg(null);
     setBrandingErrorMsg(null);
@@ -176,7 +226,17 @@ incident_severity_values:
     try {
       const res = await apiFetch(`${API_BASE_URL}/api/v1/tenants/${client.id}/settings`);
       if (res.ok) {
-        const json = await res.json();
+        const json = (await res.json()) as {
+          settings?: {
+            slaTarget?: number;
+            branding?: {
+              logo?: string;
+              primaryColor?: string;
+              secondaryColor?: string;
+              accentColor?: string;
+            };
+          };
+        };
         const s = json.settings || {};
         const b = s.branding || {};
         setBrandingForm({
@@ -188,11 +248,12 @@ incident_severity_values:
         });
       }
     } catch (err) {
-      console.warn('Could not load tenant settings, using defaults:', err.message);
+      const msg = err instanceof Error ? err.message : String(err);
+      console.warn('Could not load tenant settings, using defaults:', msg);
     }
   };
 
-  const handleSaveBranding = async (e) => {
+  const handleSaveBranding = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!selectedClientForBranding) return;
     setSavingBranding(true);
@@ -204,7 +265,7 @@ incident_severity_values:
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          slaTarget: parseFloat(brandingForm.slaTarget),
+          slaTarget: parseFloat(String(brandingForm.slaTarget)),
           branding: {
             logo: brandingForm.logo,
             primaryColor: brandingForm.primaryColor,
@@ -214,7 +275,7 @@ incident_severity_values:
         }),
       });
 
-      const data = await res.json();
+      const data = (await res.json()) as { error?: string };
       if (!res.ok) throw new Error(data.error || 'Failed to update tenant branding');
 
       setBrandingSuccessMsg('✨ Tenant branding and SLA settings saved successfully!');
@@ -223,18 +284,18 @@ incident_severity_values:
         setBrandingSuccessMsg(null);
       }, 2000);
     } catch (err) {
-      setBrandingErrorMsg(err.message);
+      setBrandingErrorMsg(err instanceof Error ? err.message : String(err));
     } finally {
       setSavingBranding(false);
     }
   };
 
-  const handleOpenScheduleModal = (client) => {
+  const handleOpenScheduleModal = (client: ManagedClient) => {
     setSelectedClientForSchedule(client);
     setShowScheduleModal(true);
   };
 
-  const handleUploadTemplate = async (e) => {
+  const handleUploadTemplate = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file || !selectedClientForBranding) return;
 
@@ -251,38 +312,38 @@ incident_severity_values:
         body: formData,
       });
 
-      const data = await res.json();
+      const data = (await res.json()) as { error?: string; version?: { versionId?: string } };
       if (!res.ok) throw new Error(data.error || 'Failed to upload template');
 
       setTemplateSuccessMsg(`✅ Template version "${data.version?.versionId}" uploaded and activated!`);
       await fetchTemplates(selectedClientForBranding.id);
     } catch (err) {
-      setBrandingErrorMsg(err.message);
+      setBrandingErrorMsg(err instanceof Error ? err.message : String(err));
     } finally {
       setUploadingTemplate(false);
       e.target.value = '';
     }
   };
 
-  const handleActivateTemplate = async (versionId) => {
+  const handleActivateTemplate = async (versionId: string) => {
     if (!selectedClientForBranding) return;
     setTemplateActionMsg(`Activating ${versionId}...`);
     try {
       const res = await apiFetch(`${API_BASE_URL}/api/v1/tenants/${selectedClientForBranding.id}/templates/${versionId}/activate`, {
         method: 'POST',
       });
-      const data = await res.json();
+      const data = (await res.json()) as { error?: string };
       if (!res.ok) throw new Error(data.error || 'Activation failed');
       setTemplateSuccessMsg(`✅ Template version ${versionId} is now active.`);
       await fetchTemplates(selectedClientForBranding.id);
     } catch (err) {
-      setBrandingErrorMsg(err.message);
+      setBrandingErrorMsg(err instanceof Error ? err.message : String(err));
     } finally {
       setTemplateActionMsg(null);
     }
   };
 
-  const handleDeleteTemplate = async (versionId) => {
+  const handleDeleteTemplate = async (versionId: string) => {
     if (!selectedClientForBranding) return;
     if (!window.confirm(`Are you sure you want to delete template version ${versionId}?`)) return;
     setTemplateActionMsg(`Deleting ${versionId}...`);
@@ -290,18 +351,18 @@ incident_severity_values:
       const res = await apiFetch(`${API_BASE_URL}/api/v1/tenants/${selectedClientForBranding.id}/templates/${versionId}`, {
         method: 'DELETE',
       });
-      const data = await res.json();
+      const data = (await res.json()) as { error?: string };
       if (!res.ok) throw new Error(data.error || 'Delete failed');
       setTemplateSuccessMsg(`🗑️ Template version ${versionId} deleted.`);
       await fetchTemplates(selectedClientForBranding.id);
     } catch (err) {
-      setBrandingErrorMsg(err.message);
+      setBrandingErrorMsg(err instanceof Error ? err.message : String(err));
     } finally {
       setTemplateActionMsg(null);
     }
   };
 
-  const handleCreateClient = async (e) => {
+  const handleCreateClient = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setErrorMsg(null);
 
@@ -323,7 +384,7 @@ incident_severity_values:
         }),
       });
 
-      const json = await res.json();
+      const json = (await res.json()) as { error?: string };
       if (!res.ok) throw new Error(json.error || 'Failed to create client');
 
       setShowAddModal(false);
@@ -336,11 +397,12 @@ incident_severity_values:
       });
       refreshClients();
     } catch (err) {
-      setErrorMsg(err.message.includes('fetch') ? 'Backend Offline' : err.message);
+      const msg = err instanceof Error ? err.message : String(err);
+      setErrorMsg(msg.includes('fetch') ? 'Backend Offline' : msg);
     }
   };
 
-  const handleToggleStatus = async (client) => {
+  const handleToggleStatus = async (client: ManagedClient) => {
     if (!isAdmin) return;
     const nextStatus = client.status === 'active' ? 'inactive' : 'active';
     try {
@@ -355,7 +417,7 @@ incident_severity_values:
     }
   };
 
-  const handleAddLocation = async (clientId) => {
+  const handleAddLocation = async (clientId: string) => {
     const locName = locationInputs[clientId];
     if (!locName || !locName.trim()) return;
 
@@ -377,7 +439,7 @@ incident_severity_values:
       <div className="card">
         <div className="card-header border-bottom pad-md">
           <div>
-            <h2 className="card-title">⚙️ Client & Location Management</h2>
+            <h2 className="card-title">⚙️ Client &amp; Location Management</h2>
             <p className="card-subtitle">
               Configure enterprise clients, isolated location sites, and customer-specific calculation engine rules.
             </p>
@@ -391,13 +453,14 @@ incident_severity_values:
 
         {/* Clients Grid */}
         <div className="clients-grid pad-md">
-          {clients.map((c) => {
+          {managedClients.map((c) => {
             const isCurrentActive = activeClient?.id === c.id;
+            const locations = c.locations || [];
 
             return (
               <div
                 key={c.id}
-                className={`client-card ${c.status} ${isCurrentActive ? 'active-context-card' : ''}`}
+                className={`client-card ${c.status || ''} ${isCurrentActive ? 'active-context-card' : ''}`}
               >
                 <div className="client-card-header">
                   <div className="client-identity">
@@ -411,15 +474,12 @@ incident_severity_values:
                     {isCurrentActive ? (
                       <span className="badge-active-target">🎯 Selected Target</span>
                     ) : (
-                      <button
-                        className="btn-action-sm"
-                        onClick={() => setActiveClient(c)}
-                      >
+                      <button className="btn-action-sm" onClick={() => setActiveClient(c)}>
                         Select Client
                       </button>
                     )}
                     <button
-                      className={`status-toggle ${c.status}`}
+                      className={`status-toggle ${c.status || ''}`}
                       onClick={() => handleToggleStatus(c)}
                       disabled={!isAdmin}
                       title={isAdmin ? 'Click to toggle Active/Inactive' : 'Client Status'}
@@ -433,7 +493,10 @@ incident_severity_values:
 
                 {/* ── Engine Calculation & Rules Configuration Summary ────────────────── */}
                 <div className="rules-config-box">
-                  <div className="rules-config-title" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
+                  <div
+                    className="rules-config-title"
+                    style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}
+                  >
                     <div>
                       <span>🧮 Customer Calculation Logic &amp; Rule Engine Settings</span>
                       <code style={{ marginLeft: '0.5rem' }}>{c.ruleConfigFile || 'rules.yaml'}</code>
@@ -442,7 +505,18 @@ incident_severity_values:
                       <button
                         className="btn-secondary-sm"
                         onClick={() => handleOpenScheduleModal(c)}
-                        style={{ background: '#f0fdf4', color: '#166534', border: '1px solid #bbf7d0', fontWeight: 600, padding: '0.25rem 0.65rem', borderRadius: '6px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.25rem' }}
+                        style={{
+                          background: '#f0fdf4',
+                          color: '#166534',
+                          border: '1px solid #bbf7d0',
+                          fontWeight: 600,
+                          padding: '0.25rem 0.65rem',
+                          borderRadius: '6px',
+                          cursor: 'pointer',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '0.25rem',
+                        }}
                         title="View and configure automated recurring QBR schedules"
                       >
                         📅 Schedules
@@ -453,7 +527,15 @@ incident_severity_values:
                           <button
                             className="btn-secondary-sm"
                             onClick={() => handleOpenBrandingModal(c)}
-                            style={{ background: '#fdf2f8', color: '#9d174d', border: '1px solid #fbcfe8', fontWeight: 600, padding: '0.25rem 0.65rem', borderRadius: '6px', cursor: 'pointer' }}
+                            style={{
+                              background: '#fdf2f8',
+                              color: '#9d174d',
+                              border: '1px solid #fbcfe8',
+                              fontWeight: 600,
+                              padding: '0.25rem 0.65rem',
+                              borderRadius: '6px',
+                              cursor: 'pointer',
+                            }}
                             title="Configure tenant branding colors, logo, and PPT template"
                           >
                             🎨 Branding &amp; Templates
@@ -461,7 +543,15 @@ incident_severity_values:
                           <button
                             className="btn-secondary-sm"
                             onClick={() => handleOpenRulesModal(c)}
-                            style={{ background: '#e0e7ff', color: '#3730a3', border: '1px solid #c7d2fe', fontWeight: 600, padding: '0.25rem 0.65rem', borderRadius: '6px', cursor: 'pointer' }}
+                            style={{
+                              background: '#e0e7ff',
+                              color: '#3730a3',
+                              border: '1px solid #c7d2fe',
+                              fontWeight: 600,
+                              padding: '0.25rem 0.65rem',
+                              borderRadius: '6px',
+                              cursor: 'pointer',
+                            }}
                           >
                             ✏️ Edit rules.yaml
                           </button>
@@ -492,11 +582,11 @@ incident_severity_values:
                 {/* Locations List */}
                 <div className="client-locations-section">
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <label className="section-label">📍 ISOLATED LOCATIONS ({c.locations.length})</label>
+                    <label className="section-label">📍 ISOLATED LOCATIONS ({locations.length})</label>
                     <span className="location-hint">Click location to filter context</span>
                   </div>
                   <div className="location-pills">
-                    {c.locations.map((loc) => {
+                    {locations.map((loc) => {
                       const isLocActive = isCurrentActive && activeLocation === loc;
                       return (
                         <span
@@ -523,10 +613,7 @@ incident_severity_values:
                         onChange={(e) => setLocationInputs({ ...locationInputs, [c.id]: e.target.value })}
                         className="input-field-sm"
                       />
-                      <button
-                        className="btn-secondary-sm"
-                        onClick={() => handleAddLocation(c.id)}
-                      >
+                      <button className="btn-secondary-sm" onClick={() => handleAddLocation(c.id)}>
                         + Add Site
                       </button>
                     </div>
@@ -599,7 +686,7 @@ incident_severity_values:
               <div className="form-group full-width">
                 <label>Description</label>
                 <textarea
-                  rows="2"
+                  rows={2}
                   value={newClient.description}
                   onChange={(e) => setNewClient({ ...newClient, description: e.target.value })}
                   placeholder="Client description..."
@@ -626,13 +713,33 @@ incident_severity_values:
             </div>
 
             {rulesSuccessMsg && (
-              <div className="alert-success" style={{ marginBottom: '1rem', padding: '0.75rem 1rem', background: '#d1fae5', color: '#065f46', borderRadius: '8px', border: '1px solid #a7f3d0' }}>
+              <div
+                className="alert-success"
+                style={{
+                  marginBottom: '1rem',
+                  padding: '0.75rem 1rem',
+                  background: '#d1fae5',
+                  color: '#065f46',
+                  borderRadius: '8px',
+                  border: '1px solid #a7f3d0',
+                }}
+              >
                 {rulesSuccessMsg}
               </div>
             )}
 
             {rulesErrorMsg && (
-              <div className="alert-error" style={{ marginBottom: '1rem', padding: '0.75rem 1rem', background: '#fee2e2', color: '#991b1b', borderRadius: '8px', border: '1px solid #fca5a5' }}>
+              <div
+                className="alert-error"
+                style={{
+                  marginBottom: '1rem',
+                  padding: '0.75rem 1rem',
+                  background: '#fee2e2',
+                  color: '#991b1b',
+                  borderRadius: '8px',
+                  border: '1px solid #fca5a5',
+                }}
+              >
                 ⚠️ {rulesErrorMsg}
               </div>
             )}
@@ -659,7 +766,7 @@ incident_severity_values:
                       background: '#1e1e1e',
                       color: '#d4d4d4',
                       lineHeight: '1.5',
-                      boxSizing: 'border-box'
+                      boxSizing: 'border-box',
                     }}
                     placeholder="Enter valid YAML configuration..."
                   />
@@ -687,14 +794,11 @@ incident_severity_values:
               <div>
                 <h3 className="modal-title">🎨 Whitelabel Branding &amp; Template Configuration</h3>
                 <p className="card-subtitle" style={{ margin: 0 }}>
-                  Customize logo, brand colors, SLA target, and PPT template for <strong>{selectedClientForBranding.name}</strong> ({selectedClientForBranding.code})
+                  Customize logo, brand colors, SLA target, and PPT template for{' '}
+                  <strong>{selectedClientForBranding.name}</strong> ({selectedClientForBranding.code})
                 </p>
               </div>
-              <button
-                className="btn-close"
-                onClick={() => setShowBrandingModal(false)}
-                title="Close"
-              >
+              <button className="btn-close" onClick={() => setShowBrandingModal(false)} title="Close">
                 ✕
               </button>
             </div>
@@ -715,7 +819,10 @@ incident_severity_values:
               </div>
             )}
 
-            <form onSubmit={handleSaveBranding} style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem', marginTop: '1rem' }}>
+            <form
+              onSubmit={handleSaveBranding}
+              style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem', marginTop: '1rem' }}
+            >
               {/* SLA Target */}
               <div className="form-group">
                 <label style={{ display: 'block', fontWeight: 600, fontSize: '0.85rem', marginBottom: '0.35rem' }}>
@@ -874,7 +981,8 @@ incident_severity_values:
                     </div>
                   ) : templateVersions.length === 0 ? (
                     <div style={{ padding: '0.75rem', fontSize: '0.8rem', color: '#64748b', textAlign: 'center' }}>
-                      No custom template versions uploaded yet. System automatically falls back to <code>templates/master_template.pptx</code>.
+                      No custom template versions uploaded yet. System automatically falls back to{' '}
+                      <code>templates/master_template.pptx</code>.
                     </div>
                   ) : (
                     <div style={{ display: 'flex', flexDirection: 'column' }}>
@@ -905,7 +1013,16 @@ incident_severity_values:
 
                             <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
                               {isActive ? (
-                                <span style={{ fontSize: '0.7rem', fontWeight: 600, color: '#16a34a', padding: '0.15rem 0.4rem', background: '#dcfce7', borderRadius: '4px' }}>
+                                <span
+                                  style={{
+                                    fontSize: '0.7rem',
+                                    fontWeight: 600,
+                                    color: '#16a34a',
+                                    padding: '0.15rem 0.4rem',
+                                    background: '#dcfce7',
+                                    borderRadius: '4px',
+                                  }}
+                                >
                                   ✓ Active
                                 </span>
                               ) : (
@@ -971,9 +1088,7 @@ incident_severity_values:
                   )}
                 </div>
 
-                {templateActionMsg && (
-                  <div style={{ fontSize: '0.75rem', color: '#2563eb' }}>{templateActionMsg}</div>
-                )}
+                {templateActionMsg && <div style={{ fontSize: '0.75rem', color: '#2563eb' }}>{templateActionMsg}</div>}
 
                 {/* Upload Form */}
                 {isAdmin ? (

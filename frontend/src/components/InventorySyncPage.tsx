@@ -1,26 +1,78 @@
-// frontend/src/components/InventorySyncPage.jsx
+// frontend/src/components/InventorySyncPage.tsx
 // Phase G.3 — Enterprise Hardware Inventory Drift Detection & Synchronization
 
 import React, { useState, useEffect, useCallback } from 'react';
 import { API_BASE_URL, apiFetch, getAuthHeaders } from '../config/api';
 
+type SectionKey = 'added' | 'removed' | 'replaced' | 'unchanged';
+
+interface InventoryDevice {
+  serial_no?: string;
+  hostname?: string;
+  model?: string;
+  site_id?: string;
+  device_type?: string;
+  status?: string;
+  [key: string]: unknown;
+}
+
+interface ReplacedDeviceDiff {
+  serial_no?: string;
+  before?: Record<string, unknown>;
+  after?: Record<string, unknown>;
+  changed_fields?: string[];
+}
+
+interface SyncCounts {
+  added: number;
+  removed: number;
+  replaced: number;
+  unchanged: number;
+}
+
+interface PendingSyncState {
+  syncId: number | string;
+  fileName: string;
+  counts: SyncCounts;
+  diff?: {
+    added?: InventoryDevice[];
+    removed?: InventoryDevice[];
+    replaced?: ReplacedDeviceDiff[];
+    unchanged?: InventoryDevice[];
+  };
+  warnings: unknown[];
+}
+
+interface SyncHistoryRow {
+  id: number | string;
+  status: string;
+  uploaded_file_name?: string;
+  created_at?: string;
+  approved_at?: string | null;
+}
+
+interface CurrentInventoryResponse {
+  count?: number;
+  devices?: InventoryDevice[];
+}
+
 export default function InventorySyncPage() {
-  const [clientId, setClientId] = useState('jfl');
-  const [file, setFile] = useState(null);
+  const [clientId, setClientId] = useState<string>('jfl');
+  const [file, setFile] = useState<File | null>(null);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState(null);
-  const [success, setSuccess] = useState(null);
-  const [pendingSync, setPendingSync] = useState(null);
-  const [syncs, setSyncs] = useState([]);
-  const [currentInv, setCurrentInv] = useState(null);
+  const [error, setError] = useState<string | null>(null);
+  const [success, setSuccess] = useState<string | null>(null);
+  const [pendingSync, setPendingSync] = useState<PendingSyncState | null>(null);
+  const [syncs, setSyncs] = useState<SyncHistoryRow[]>([]);
+  const [currentInv, setCurrentInv] = useState<CurrentInventoryResponse | null>(null);
   const [showAllDevices, setShowAllDevices] = useState(false);
-  const [expandedSections, setExpandedSections] = useState({
+  const [expandedSections, setExpandedSections] = useState<Record<SectionKey, boolean>>({
     added: false,
     removed: false,
     replaced: false,
     unchanged: false,
   });
-  const [showFullSection, setShowFullSection] = useState({
+  const [showFullSection, setShowFullSection] = useState<Record<SectionKey, boolean>>({
     added: false,
     removed: false,
     replaced: false,
@@ -28,32 +80,32 @@ export default function InventorySyncPage() {
   });
   const [showFullCurrent, setShowFullCurrent] = useState(false);
 
-  const fetchSyncs = useCallback(async (cid) => {
+  const fetchSyncs = useCallback(async (cid: string) => {
     try {
       const res = await apiFetch(`${API_BASE_URL}/api/v1/inventory/syncs?clientId=${encodeURIComponent(cid)}`);
       if (!res.ok) {
-        const body = await res.json().catch(() => ({}));
+        const body = (await res.json().catch(() => ({}))) as { error?: string };
         throw new Error(body.error || `Failed to fetch syncs (${res.status})`);
       }
-      const data = await res.json();
+      const data = (await res.json()) as { syncs?: SyncHistoryRow[] };
       setSyncs(data.syncs || []);
     } catch (err) {
-      setError(err.message);
+      setError(err instanceof Error ? err.message : String(err));
     }
   }, []);
 
-  const fetchCurrent = useCallback(async (cid, includeAll = false) => {
+  const fetchCurrent = useCallback(async (cid: string, includeAll = false) => {
     try {
       const url = `${API_BASE_URL}/api/v1/inventory/current?clientId=${encodeURIComponent(cid)}${includeAll ? '&include=all' : ''}`;
       const res = await apiFetch(url);
       if (!res.ok) {
-        const body = await res.json().catch(() => ({}));
+        const body = (await res.json().catch(() => ({}))) as { error?: string };
         throw new Error(body.error || `Failed to fetch current inventory (${res.status})`);
       }
-      const data = await res.json();
+      const data = (await res.json()) as CurrentInventoryResponse;
       setCurrentInv(data);
     } catch (err) {
-      setError(err.message);
+      setError(err instanceof Error ? err.message : String(err));
     }
   }, []);
 
@@ -62,7 +114,7 @@ export default function InventorySyncPage() {
     fetchCurrent(clientId, false);
   }, [clientId, fetchSyncs, fetchCurrent]);
 
-  const handleClientChange = (newCid) => {
+  const handleClientChange = (newCid: string) => {
     if (newCid === clientId) return;
     if (pendingSync !== null) {
       const confirmed = window.confirm(
@@ -82,7 +134,7 @@ export default function InventorySyncPage() {
     setClientId(newCid);
   };
 
-  const handleFileChange = (e) => {
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     setFile(e.target.files?.[0] || null);
     setError(null);
   };
@@ -114,7 +166,14 @@ export default function InventorySyncPage() {
         body: fd,
       });
 
-      const body = await res.json().catch(() => ({}));
+      const body = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        syncId: number | string;
+        fileName: string;
+        counts: SyncCounts;
+        diff?: PendingSyncState['diff'];
+        warnings?: unknown[];
+      };
       if (!res.ok) {
         throw new Error(body.error || `Upload failed with HTTP ${res.status}`);
       }
@@ -129,7 +188,7 @@ export default function InventorySyncPage() {
       setSuccess(`Diff generated successfully for sync #${body.syncId}`);
       await fetchSyncs(clientId);
     } catch (err) {
-      setError(err.message);
+      setError(err instanceof Error ? err.message : String(err));
     } finally {
       setLoading(false);
     }
@@ -145,7 +204,7 @@ export default function InventorySyncPage() {
       const res = await apiFetch(`${API_BASE_URL}/api/v1/inventory/sync/${pendingSync.syncId}/approve`, {
         method: 'POST',
       });
-      const body = await res.json().catch(() => ({}));
+      const body = (await res.json().catch(() => ({}))) as { error?: string; applied?: Partial<SyncCounts> };
       if (!res.ok) {
         throw new Error(body.error || `Approve failed with HTTP ${res.status}`);
       }
@@ -161,7 +220,7 @@ export default function InventorySyncPage() {
       await fetchSyncs(clientId);
       await fetchCurrent(clientId, showAllDevices);
     } catch (err) {
-      setError(err.message);
+      setError(err instanceof Error ? err.message : String(err));
     } finally {
       setLoading(false);
     }
@@ -177,7 +236,7 @@ export default function InventorySyncPage() {
       const res = await apiFetch(`${API_BASE_URL}/api/v1/inventory/sync/${pendingSync.syncId}/reject`, {
         method: 'POST',
       });
-      const body = await res.json().catch(() => ({}));
+      const body = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) {
         throw new Error(body.error || `Reject failed with HTTP ${res.status}`);
       }
@@ -187,20 +246,20 @@ export default function InventorySyncPage() {
       setFile(null);
       await fetchSyncs(clientId);
     } catch (err) {
-      setError(err.message);
+      setError(err instanceof Error ? err.message : String(err));
     } finally {
       setLoading(false);
     }
   };
 
-  const toggleSection = (section) => {
+  const toggleSection = (section: SectionKey) => {
     setExpandedSections((prev) => ({
       ...prev,
       [section]: !prev[section],
     }));
   };
 
-  const toggleShowFullSection = (section) => {
+  const toggleShowFullSection = (section: SectionKey) => {
     setShowFullSection((prev) => ({
       ...prev,
       [section]: !prev[section],
@@ -214,7 +273,7 @@ export default function InventorySyncPage() {
     await fetchCurrent(clientId, nextShow);
   };
 
-  const renderDeviceTable = (devices = [], sectionKey) => {
+  const renderDeviceTable = (devices: InventoryDevice[] = [], sectionKey: SectionKey) => {
     if (!devices || devices.length === 0) {
       return (
         <div style={{ padding: '0.75rem', color: '#64748b', fontStyle: 'italic', fontSize: '0.85rem' }}>
@@ -248,14 +307,16 @@ export default function InventorySyncPage() {
                 <td style={{ padding: '0.45rem 0.75rem' }}>{d.site_id || '—'}</td>
                 <td style={{ padding: '0.45rem 0.75rem' }}>{d.device_type || '—'}</td>
                 <td style={{ padding: '0.45rem 0.75rem' }}>
-                  <span style={{
-                    padding: '0.15rem 0.5rem',
-                    borderRadius: '4px',
-                    fontSize: '0.75rem',
-                    fontWeight: 600,
-                    background: d.status === 'active' ? '#dcfce7' : '#f1f5f9',
-                    color: d.status === 'active' ? '#166534' : '#475569'
-                  }}>
+                  <span
+                    style={{
+                      padding: '0.15rem 0.5rem',
+                      borderRadius: '4px',
+                      fontSize: '0.75rem',
+                      fontWeight: 600,
+                      background: d.status === 'active' ? '#dcfce7' : '#f1f5f9',
+                      color: d.status === 'active' ? '#166534' : '#475569',
+                    }}
+                  >
                     {d.status || 'unknown'}
                   </span>
                 </td>
@@ -278,7 +339,7 @@ export default function InventorySyncPage() {
     );
   };
 
-  const renderReplacedTable = (replacedList = []) => {
+  const renderReplacedTable = (replacedList: ReplacedDeviceDiff[] = []) => {
     if (!replacedList || replacedList.length === 0) {
       return (
         <div style={{ padding: '0.75rem', color: '#64748b', fontStyle: 'italic', fontSize: '0.85rem' }}>
@@ -314,14 +375,17 @@ export default function InventorySyncPage() {
                   <td style={{ padding: '0.45rem 0.75rem', verticalAlign: 'top' }}>
                     <div style={{ display: 'flex', gap: '0.25rem', flexWrap: 'wrap' }}>
                       {fields.map((f) => (
-                        <span key={f} style={{
-                          padding: '0.1rem 0.4rem',
-                          background: '#fef3c7',
-                          color: '#92400e',
-                          borderRadius: '4px',
-                          fontSize: '0.72rem',
-                          fontWeight: 600
-                        }}>
+                        <span
+                          key={f}
+                          style={{
+                            padding: '0.1rem 0.4rem',
+                            background: '#fef3c7',
+                            color: '#92400e',
+                            borderRadius: '4px',
+                            fontSize: '0.72rem',
+                            fontWeight: 600,
+                          }}
+                        >
                           {f}
                         </span>
                       ))}
@@ -359,7 +423,7 @@ export default function InventorySyncPage() {
     );
   };
 
-  const getStatusBadgeStyle = (status) => {
+  const getStatusBadgeStyle = (status: string): React.CSSProperties => {
     switch (status) {
       case 'approved':
         return { background: '#dcfce7', color: '#166534', border: '1px solid #bbf7d0' };
@@ -377,10 +441,19 @@ export default function InventorySyncPage() {
       {/* ── Main Container Card ── */}
       <div className="card" style={{ padding: '1.5rem', borderRadius: '12px' }}>
         {/* Header */}
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem', flexWrap: 'wrap', gap: '1rem' }}>
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            marginBottom: '1.25rem',
+            flexWrap: 'wrap',
+            gap: '1rem',
+          }}
+        >
           <div>
             <h2 style={{ fontSize: '1.35rem', fontWeight: 700, margin: 0, color: '#1e293b', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-              <span>🔄</span> Hardware Inventory Drift & Sync
+              <span>🔄</span> Hardware Inventory Drift &amp; Sync
             </h2>
             <p style={{ margin: '0.25rem 0 0 0', fontSize: '0.85rem', color: '#64748b' }}>
               Reconcile physical inventory spreadsheets against enterprise active topology with preview and atomic snapshotting.
@@ -412,25 +485,22 @@ export default function InventorySyncPage() {
         </div>
 
         {/* 2. Upload Section */}
-        <div style={{
-          background: '#f8fafc',
-          border: '1px dashed #cbd5e1',
-          borderRadius: '8px',
-          padding: '1rem 1.25rem',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          flexWrap: 'wrap',
-          gap: '1rem',
-          marginBottom: '1rem'
-        }}>
+        <div
+          style={{
+            background: '#f8fafc',
+            border: '1px dashed #cbd5e1',
+            borderRadius: '8px',
+            padding: '1rem 1.25rem',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: '1rem',
+            marginBottom: '1rem',
+          }}
+        >
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flex: 1, minWidth: 260 }}>
-            <input
-              type="file"
-              accept=".xlsx,.xls,.csv"
-              onChange={handleFileChange}
-              style={{ fontSize: '0.85rem' }}
-            />
+            <input type="file" accept=".xlsx,.xls,.csv" onChange={handleFileChange} style={{ fontSize: '0.85rem' }} />
           </div>
           <button
             type="button"
@@ -445,18 +515,20 @@ export default function InventorySyncPage() {
 
         {/* 3. Feedback Banners */}
         {error && (
-          <div style={{
-            padding: '0.75rem 1rem',
-            background: '#fef2f2',
-            border: '1px solid #fecaca',
-            borderRadius: '8px',
-            color: '#991b1b',
-            fontSize: '0.85rem',
-            marginBottom: '1rem',
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center'
-          }}>
+          <div
+            style={{
+              padding: '0.75rem 1rem',
+              background: '#fef2f2',
+              border: '1px solid #fecaca',
+              borderRadius: '8px',
+              color: '#991b1b',
+              fontSize: '0.85rem',
+              marginBottom: '1rem',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+            }}
+          >
             <span>⚠️ {error}</span>
             <button
               onClick={() => setError(null)}
@@ -468,18 +540,20 @@ export default function InventorySyncPage() {
         )}
 
         {success && (
-          <div style={{
-            padding: '0.75rem 1rem',
-            background: '#f0fdf4',
-            border: '1px solid #bbf7d0',
-            borderRadius: '8px',
-            color: '#166534',
-            fontSize: '0.85rem',
-            marginBottom: '1rem',
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center'
-          }}>
+          <div
+            style={{
+              padding: '0.75rem 1rem',
+              background: '#f0fdf4',
+              border: '1px solid #bbf7d0',
+              borderRadius: '8px',
+              color: '#166534',
+              fontSize: '0.85rem',
+              marginBottom: '1rem',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+            }}
+          >
             <span>✅ {success}</span>
             <button
               onClick={() => setSuccess(null)}
@@ -492,15 +566,26 @@ export default function InventorySyncPage() {
 
         {/* 4. Pending Diff Preview */}
         {pendingSync && (
-          <div style={{
-            background: '#ffffff',
-            border: '1px solid #3b82f6',
-            borderRadius: '10px',
-            padding: '1.25rem',
-            marginBottom: '1.5rem',
-            boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.05)'
-          }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', flexWrap: 'wrap', gap: '0.5rem' }}>
+          <div
+            style={{
+              background: '#ffffff',
+              border: '1px solid #3b82f6',
+              borderRadius: '10px',
+              padding: '1.25rem',
+              marginBottom: '1.5rem',
+              boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.05)',
+            }}
+          >
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                marginBottom: '1rem',
+                flexWrap: 'wrap',
+                gap: '0.5rem',
+              }}
+            >
               <div>
                 <span style={{ fontSize: '0.75rem', fontWeight: 700, textTransform: 'uppercase', color: '#2563eb', letterSpacing: '0.05em' }}>
                   Pending Sync Preview #{pendingSync.syncId}
@@ -518,14 +603,9 @@ export default function InventorySyncPage() {
                   onClick={handleApprove}
                   style={{ background: '#16a34a', borderColor: '#16a34a' }}
                 >
-                  Approve & Update DB
+                  Approve &amp; Update DB
                 </button>
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  disabled={loading}
-                  onClick={handleReject}
-                >
+                <button type="button" className="btn btn-secondary" disabled={loading} onClick={handleReject}>
                   Reject
                 </button>
               </div>
@@ -533,15 +613,17 @@ export default function InventorySyncPage() {
 
             {/* Warnings notification */}
             {pendingSync.warnings && pendingSync.warnings.length > 0 && (
-              <div style={{
-                padding: '0.6rem 0.9rem',
-                background: '#fffbeb',
-                border: '1px solid #fde68a',
-                borderRadius: '6px',
-                color: '#92400e',
-                fontSize: '0.8rem',
-                marginBottom: '1rem'
-              }}>
+              <div
+                style={{
+                  padding: '0.6rem 0.9rem',
+                  background: '#fffbeb',
+                  border: '1px solid #fde68a',
+                  borderRadius: '6px',
+                  color: '#92400e',
+                  fontSize: '0.8rem',
+                  marginBottom: '1rem',
+                }}
+              >
                 ℹ️ {pendingSync.warnings.length} warning(s) during parsing (e.g. invalid or empty serial numbers skipped).
               </div>
             )}
@@ -583,7 +665,7 @@ export default function InventorySyncPage() {
                     fontSize: '0.85rem',
                     display: 'flex',
                     justifyContent: 'space-between',
-                    cursor: 'pointer'
+                    cursor: 'pointer',
                   }}
                 >
                   <span style={{ color: '#166534' }}>📥 Added Devices ({pendingSync.counts.added})</span>
@@ -607,7 +689,7 @@ export default function InventorySyncPage() {
                     fontSize: '0.85rem',
                     display: 'flex',
                     justifyContent: 'space-between',
-                    cursor: 'pointer'
+                    cursor: 'pointer',
                   }}
                 >
                   <span style={{ color: '#991b1b' }}>📤 Removed Devices ({pendingSync.counts.removed})</span>
@@ -631,7 +713,7 @@ export default function InventorySyncPage() {
                     fontSize: '0.85rem',
                     display: 'flex',
                     justifyContent: 'space-between',
-                    cursor: 'pointer'
+                    cursor: 'pointer',
                   }}
                 >
                   <span style={{ color: '#b45309' }}>🔄 Modified / Replaced Devices ({pendingSync.counts.replaced})</span>
@@ -655,7 +737,7 @@ export default function InventorySyncPage() {
                     fontSize: '0.85rem',
                     display: 'flex',
                     justifyContent: 'space-between',
-                    cursor: 'pointer'
+                    cursor: 'pointer',
                   }}
                 >
                   <span style={{ color: '#475569' }}>⏹️ Unchanged Devices ({pendingSync.counts.unchanged})</span>
@@ -693,14 +775,16 @@ export default function InventorySyncPage() {
                     <tr key={s.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
                       <td style={{ padding: '0.55rem 0.75rem', fontWeight: 600 }}>#{s.id}</td>
                       <td style={{ padding: '0.55rem 0.75rem' }}>
-                        <span style={{
-                          padding: '0.2rem 0.55rem',
-                          borderRadius: '4px',
-                          fontSize: '0.74rem',
-                          fontWeight: 700,
-                          textTransform: 'uppercase',
-                          ...getStatusBadgeStyle(s.status)
-                        }}>
+                        <span
+                          style={{
+                            padding: '0.2rem 0.55rem',
+                            borderRadius: '4px',
+                            fontSize: '0.74rem',
+                            fontWeight: 700,
+                            textTransform: 'uppercase',
+                            ...getStatusBadgeStyle(s.status),
+                          }}
+                        >
                           {s.status}
                         </span>
                       </td>
@@ -723,7 +807,8 @@ export default function InventorySyncPage() {
                 Current Active Topology
               </span>
               <div style={{ fontSize: '0.95rem', fontWeight: 600, color: '#1e293b' }}>
-                Current DB for {clientId.toUpperCase()}: <strong style={{ color: '#2563eb' }}>{currentInv?.count ?? 0}</strong> {showAllDevices ? 'total devices (all statuses)' : 'active devices'}
+                Current DB for {clientId.toUpperCase()}: <strong style={{ color: '#2563eb' }}>{currentInv?.count ?? 0}</strong>{' '}
+                {showAllDevices ? 'total devices (all statuses)' : 'active devices'}
               </div>
             </div>
             <button
@@ -756,14 +841,16 @@ export default function InventorySyncPage() {
                       <td style={{ padding: '0.45rem 0.75rem' }}>{d.model || '—'}</td>
                       <td style={{ padding: '0.45rem 0.75rem' }}>{d.site_id || '—'}</td>
                       <td style={{ padding: '0.45rem 0.75rem' }}>
-                        <span style={{
-                          padding: '0.15rem 0.5rem',
-                          borderRadius: '4px',
-                          fontSize: '0.74rem',
-                          fontWeight: 600,
-                          background: d.status === 'active' ? '#dcfce7' : '#f1f5f9',
-                          color: d.status === 'active' ? '#166534' : '#475569'
-                        }}>
+                        <span
+                          style={{
+                            padding: '0.15rem 0.5rem',
+                            borderRadius: '4px',
+                            fontSize: '0.74rem',
+                            fontWeight: 600,
+                            background: d.status === 'active' ? '#dcfce7' : '#f1f5f9',
+                            color: d.status === 'active' ? '#166534' : '#475569',
+                          }}
+                        >
                           {d.status}
                         </span>
                       </td>

@@ -1,7 +1,28 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { API_BASE_URL, apiFetch } from '../config/api';
-import SheetMappingModal from './SheetMappingModal';
+import SheetMappingModal, { type SheetMappingConfig, type WorkbookAuditSummary } from './SheetMappingModal';
+
+type UploadStatus = 'idle' | 'processing' | 'failed' | 'completed';
+
+interface ExtendedAuditSummary extends WorkbookAuditSummary {
+  metricsSummary?: {
+    totalRowsAnalyzed?: number;
+    parsedIncidentsCount?: number;
+    topRcaBreakdown?: Array<{ rca?: string }>;
+    totalDevicesCount?: number;
+    accessPointsCount?: number;
+    switchesCount?: number;
+    coreDevicesCount?: number;
+    locationsDetectedCount?: number;
+    detectedLocations?: string[];
+  };
+}
+
+export interface FileUploaderProps {
+  onJobStarted?: (jobId: string) => void;
+  onJobCompleted?: (jobId: string) => void;
+}
 
 const PROCESSING_STEPS = [
   { id: 'parsing', stepKey: 'parsing_excel', label: 'Parsing Excel...', icon: '📄', desc: 'Reading workbooks & validating sheets' },
@@ -9,33 +30,33 @@ const PROCESSING_STEPS = [
   { id: 'ppt', stepKey: 'generating_ppt', label: 'Generating PPT...', icon: '📊', desc: 'Building executive PowerPoint presentation' },
 ];
 
-export default function FileUploader({ onJobStarted, onJobCompleted }) {
+export default function FileUploader({ onJobStarted, onJobCompleted }: FileUploaderProps) {
   const { user, clients, activeClient, activeLocation, setActiveClient, setActiveLocation, isAdmin } = useAuth();
-  const [incidentFile, setIncidentFile] = useState(null);
-  const [inventoryFile, setInventoryFile] = useState(null);
+  const [incidentFile, setIncidentFile] = useState<File | null>(null);
+  const [inventoryFile, setInventoryFile] = useState<File | null>(null);
   // Requirement 2: Custom date range only — no presets.
   const today = new Date().toISOString().slice(0, 10); // YYYY-MM-DD
   const [startDate, setStartDate] = useState('');
-  const [endDate,   setEndDate]   = useState('');
-  const [dateError, setDateError] = useState(null);
+  const [endDate, setEndDate] = useState('');
+  const [dateError, setDateError] = useState<string | null>(null);
 
-  const [status, setStatus] = useState('idle'); // idle, processing, failed, completed
+  const [status, setStatus] = useState<UploadStatus>('idle');
   const [stageText, setStageText] = useState('Uploading Excel Files...');
   const [currentStepIndex, setCurrentStepIndex] = useState(-1);
-  const [validationErrors, setValidationErrors] = useState([]);
-  const [validationWarnings, setValidationWarnings] = useState([]);
-  const [errorMsg, setErrorMsg] = useState(null);
-  const [currentJobId, setCurrentJobId] = useState(null);
+  const [validationErrors, setValidationErrors] = useState<string[]>([]);
+  const [, setValidationWarnings] = useState<string[]>([]);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [currentJobId, setCurrentJobId] = useState<string | null>(null);
   const [progressPercent, setProgressPercent] = useState(0);
   const [isCancelling, setIsCancelling] = useState(false);
-  const [aiAuditResult, setAiAuditResult] = useState(null);
-  const [inventoryAuditResult, setInventoryAuditResult] = useState(null);
+  const [aiAuditResult, setAiAuditResult] = useState<ExtendedAuditSummary | null>(null);
+  const [inventoryAuditResult, setInventoryAuditResult] = useState<ExtendedAuditSummary | null>(null);
   const [isAuditing, setIsAuditing] = useState(false);
   const [isMappingModalOpen, setIsMappingModalOpen] = useState(false);
-  const [customSheetMapping, setCustomSheetMapping] = useState(null);
+  const [customSheetMapping, setCustomSheetMapping] = useState<SheetMappingConfig | null>(null);
 
-  const incidentRef = useRef(null);
-  const inventoryRef = useRef(null);
+  const incidentRef = useRef<HTMLInputElement | null>(null);
+  const inventoryRef = useRef<HTMLInputElement | null>(null);
 
   // Resume active job polling or clear on client switch
   useEffect(() => {
@@ -84,7 +105,7 @@ export default function FileUploader({ onJobStarted, onJobCompleted }) {
         formData.append('file', incidentFile);
         const res = await apiFetch(`${API_BASE_URL}/api/v1/analyze-excel`, { method: 'POST', body: formData });
         if (res.ok) {
-          const audit = await res.json();
+          const audit = (await res.json()) as ExtendedAuditSummary;
           setAiAuditResult(audit);
         }
       } catch (err) {
@@ -110,7 +131,7 @@ export default function FileUploader({ onJobStarted, onJobCompleted }) {
         formData.append('file', inventoryFile);
         const res = await apiFetch(`${API_BASE_URL}/api/v1/analyze-excel`, { method: 'POST', body: formData });
         if (res.ok) {
-          const audit = await res.json();
+          const audit = (await res.json()) as ExtendedAuditSummary;
           setInventoryAuditResult(audit);
         }
       } catch (err) {
@@ -121,7 +142,7 @@ export default function FileUploader({ onJobStarted, onJobCompleted }) {
     runInventoryAiAudit();
   }, [inventoryFile]);
 
-  const handleIncidentSelect = (e) => {
+  const handleIncidentSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files[0]) {
       setIncidentFile(e.target.files[0]);
       setCustomSheetMapping(null);
@@ -130,27 +151,27 @@ export default function FileUploader({ onJobStarted, onJobCompleted }) {
     }
   };
 
-  const handleInventorySelect = (e) => {
+  const handleInventorySelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files[0]) {
       setInventoryFile(e.target.files[0]);
       setCustomSheetMapping(null);
     }
   };
 
-  const handleRemoveIncident = (e) => {
+  const handleRemoveIncident = (e: React.MouseEvent<HTMLButtonElement>) => {
     e.stopPropagation();
     setIncidentFile(null);
     setCustomSheetMapping(null);
     if (incidentRef.current) incidentRef.current.value = '';
   };
 
-  const handleRemoveInventory = (e) => {
+  const handleRemoveInventory = (e: React.MouseEvent<HTMLButtonElement>) => {
     e.stopPropagation();
     setInventoryFile(null);
     if (inventoryRef.current) inventoryRef.current.value = '';
   };
 
-  const handleSubmit = async (e) => {
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!incidentFile) {
       setValidationErrors(['Mandatory Incidents Excel file must be uploaded.']);
@@ -167,6 +188,12 @@ export default function FileUploader({ onJobStarted, onJobCompleted }) {
       return;
     }
     setDateError(null);
+
+    if (!activeClient?.id) {
+      setErrorMsg('Please select an active customer before uploading.');
+      setStatus('idle');
+      return;
+    }
 
     setValidationErrors([]);
     setValidationWarnings([]);
@@ -203,12 +230,6 @@ export default function FileUploader({ onJobStarted, onJobCompleted }) {
       localStorage.setItem('portal_token', storedTok);
     }
 
-    if (!activeClient?.id) {
-      setError('Please select an active customer before uploading.');
-      setUploading(false);
-      return;
-    }
-
     const form = new FormData();
     form.append('incidents', incidentFile);
     if (inventoryFile) form.append('inventory', inventoryFile);
@@ -216,9 +237,9 @@ export default function FileUploader({ onJobStarted, onJobCompleted }) {
     form.append('location', activeLocation || 'All Locations');
     // Requirement 2: Send start_date / end_date and startDate / endDate
     form.append('start_date', startDate);
-    form.append('end_date',   endDate);
-    form.append('startDate',  startDate);
-    form.append('endDate',    endDate);
+    form.append('end_date', endDate);
+    form.append('startDate', startDate);
+    form.append('endDate', endDate);
     form.append('uploadedBy', user?.name || 'System User');
     if (customSheetMapping) {
       form.append('customSheetMapping', JSON.stringify(customSheetMapping));
@@ -230,24 +251,37 @@ export default function FileUploader({ onJobStarted, onJobCompleted }) {
       if (res.status === 401) {
         // Auto-refresh token by logging in as default admin
         try {
+          const envPassword =
+            (globalThis as unknown as { process?: { env?: Record<string, string | undefined> } }).process?.env?.ADMIN_PASSWORD ||
+            'admin123';
           const loginRes = await fetch(`${API_BASE_URL}/api/v1/auth/login`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ email: 'admin@portal.com', password: process.env.ADMIN_PASSWORD || 'admin123' }),
+            body: JSON.stringify({ email: 'admin@portal.com', password: envPassword }),
           });
           if (loginRes.ok) {
-            const loginData = await loginRes.json();
+            const loginData = (await loginRes.json()) as { token?: string };
             if (loginData.token) {
               localStorage.setItem('portal_token', loginData.token);
               res = await apiFetch(`${API_BASE_URL}/api/v1/upload`, { method: 'POST', body: form });
             }
           }
-        } catch (e) { }
+        } catch {
+          // fall through to 401 handler below
+        }
       }
 
       clearInterval(stepTimer);
       clearTimeout(wakeTimer);
-      const json = await res.json().catch(() => ({}));
+      const json = (await res.json().catch(() => ({}))) as {
+        status?: string;
+        jobId?: string;
+        progress?: number;
+        message?: string;
+        validationErrors?: string[];
+        validationWarnings?: string[];
+        error?: string;
+      };
 
       if (!res.ok) {
         setStatus('failed');
@@ -263,6 +297,7 @@ export default function FileUploader({ onJobStarted, onJobCompleted }) {
         return;
       }
 
+      const jobId = json.jobId || '';
       if (json.status === 'completed') {
         setStatus('completed');
         setProgressPercent(100);
@@ -271,23 +306,27 @@ export default function FileUploader({ onJobStarted, onJobCompleted }) {
         localStorage.removeItem('active_qbr_job_id');
         localStorage.removeItem('active_qbr_job_client');
         localStorage.removeItem('active_qbr_job_started_at');
-        if (onJobCompleted) onJobCompleted(json.jobId);
+        if (onJobCompleted && jobId) onJobCompleted(jobId);
       } else {
         setStatus('processing');
-        setCurrentJobId(json.jobId);
+        setCurrentJobId(jobId);
         setProgressPercent(json.progress || 5);
         setStageText(json.message || 'Job queued. Processing will begin shortly...');
-        localStorage.setItem('active_qbr_job_id', json.jobId);
+        if (jobId) {
+          localStorage.setItem('active_qbr_job_id', jobId);
+        }
         localStorage.setItem('active_qbr_job_client', activeClient.id);
         localStorage.setItem('active_qbr_job_started_at', String(Date.now()));
-        if (onJobStarted) onJobStarted(json.jobId);
+        if (onJobStarted && jobId) onJobStarted(jobId);
       }
-    } catch (err) {
+    } catch {
       clearInterval(stepTimer);
       clearTimeout(wakeTimer);
       setStatus('failed');
       setCurrentStepIndex(-1);
-      setErrorMsg('Unable to connect to backend server. Render Free Tier instance spins down on inactivity (~30s cold start). Please wait a few seconds and try uploading again.');
+      setErrorMsg(
+        'Unable to connect to backend server. Render Free Tier instance spins down on inactivity (~30s cold start). Please wait a few seconds and try uploading again.'
+      );
     }
   };
 
@@ -318,7 +357,7 @@ export default function FileUploader({ onJobStarted, onJobCompleted }) {
     if (!currentJobId || status !== 'processing') return;
 
     let isSubscribed = true;
-    let timerId = null;
+    let timerId: ReturnType<typeof setTimeout> | null = null;
     let pollInterval = 1500;
     const MAX_INTERVAL = 4000;
     const jobStartTime = Number(localStorage.getItem('active_qbr_job_started_at') || Date.now());
@@ -347,7 +386,24 @@ export default function FileUploader({ onJobStarted, onJobCompleted }) {
             return;
           }
         }
-        const data = await res.json();
+        const data = (await res.json()) as {
+          job?: {
+            status?: string;
+            progress?: number;
+            message?: string;
+            stepLabel?: string;
+            stage?: string;
+            step?: string;
+            error?: string;
+          };
+          status?: string;
+          progress?: number;
+          message?: string;
+          stepLabel?: string;
+          stage?: string;
+          step?: string;
+          error?: string;
+        };
         const job = data.job || data;
 
         if (!isSubscribed) return;
@@ -373,7 +429,7 @@ export default function FileUploader({ onJobStarted, onJobCompleted }) {
             setProgressPercent(job.progress);
           }
           if (job.message || job.stepLabel) {
-            setStageText(job.message || job.stepLabel);
+            setStageText(job.message || job.stepLabel || '');
           }
           const stepKey = job.stage || job.step || job.status;
           if (stepKey === 'parsing_excel' || stepKey === 'upload_validation') {
@@ -403,7 +459,6 @@ export default function FileUploader({ onJobStarted, onJobCompleted }) {
       if (timerId) clearTimeout(timerId);
     };
   }, [currentJobId, status, onJobCompleted, activeClient?.id]);
-
 
   return (
     <div className="upload-container">
@@ -454,7 +509,9 @@ export default function FileUploader({ onJobStarted, onJobCompleted }) {
                   }}
                   className="select-field"
                 >
-                  <option value="" disabled>Select customer...</option>
+                  <option value="" disabled>
+                    Select customer...
+                  </option>
                   {clients.map((c) => (
                     <option key={c.id} value={c.id}>
                       {c.logo || '🏢'} {c.name}
@@ -462,20 +519,26 @@ export default function FileUploader({ onJobStarted, onJobCompleted }) {
                   ))}
                 </select>
               ) : (
-                <div className="context-value">
-                  {activeClient ? `${activeClient.logo || '🏢'} ${activeClient.name}` : 'No Customer Assigned'}
-                </div>
+                <div className="context-value">{activeClient ? `${activeClient.logo || '🏢'} ${activeClient.name}` : 'No Customer Assigned'}</div>
               )}
             </div>
 
             <div className="context-card">
               <label>LOCATION ISOLATION</label>
-              <select
-                value={activeLocation}
-                onChange={(e) => setActiveLocation(e.target.value)}
-                className="select-field"
-              >
-                {(activeClient?.locations || ['All Locations', 'Bangalore', 'Greater Noida', 'Guwahati', 'Hyderabad', 'Mohali', 'Mumbai', 'Nagpur', 'Noida']).map((loc) => (
+              <select value={activeLocation} onChange={(e) => setActiveLocation(e.target.value)} className="select-field">
+                {(
+                  activeClient?.locations || [
+                    'All Locations',
+                    'Bangalore',
+                    'Greater Noida',
+                    'Guwahati',
+                    'Hyderabad',
+                    'Mohali',
+                    'Mumbai',
+                    'Nagpur',
+                    'Noida',
+                  ]
+                ).map((loc) => (
                   <option key={loc} value={loc}>
                     📍 {loc}
                   </option>
@@ -491,7 +554,10 @@ export default function FileUploader({ onJobStarted, onJobCompleted }) {
                 className="input-field"
                 value={startDate}
                 max={today}
-                onChange={(e) => { setStartDate(e.target.value); setDateError(null); }}
+                onChange={(e) => {
+                  setStartDate(e.target.value);
+                  setDateError(null);
+                }}
                 required
               />
             </div>
@@ -504,7 +570,10 @@ export default function FileUploader({ onJobStarted, onJobCompleted }) {
                 value={endDate}
                 max={today}
                 min={startDate || undefined}
-                onChange={(e) => { setEndDate(e.target.value); setDateError(null); }}
+                onChange={(e) => {
+                  setEndDate(e.target.value);
+                  setDateError(null);
+                }}
                 required
               />
             </div>
@@ -512,14 +581,34 @@ export default function FileUploader({ onJobStarted, onJobCompleted }) {
 
           {/* Date Validation Error */}
           {dateError && (
-            <div className="alert-box alert-error" style={{ marginBottom: '1rem', padding: '0.75rem 1rem', background: '#fee2e2', border: '1px solid #ef4444', borderRadius: '8px', color: '#991b1b' }}>
+            <div
+              className="alert-box alert-error"
+              style={{
+                marginBottom: '1rem',
+                padding: '0.75rem 1rem',
+                background: '#fee2e2',
+                border: '1px solid #ef4444',
+                borderRadius: '8px',
+                color: '#991b1b',
+              }}
+            >
               📅 {dateError}
             </div>
           )}
 
           {/* Validation Errors Alert Box */}
           {validationErrors.length > 0 && (
-            <div className="alert-box alert-error" style={{ marginBottom: '1rem', padding: '1rem', background: '#fee2e2', border: '1px solid #ef4444', borderRadius: '8px', color: '#991b1b' }}>
+            <div
+              className="alert-box alert-error"
+              style={{
+                marginBottom: '1rem',
+                padding: '1rem',
+                background: '#fee2e2',
+                border: '1px solid #ef4444',
+                borderRadius: '8px',
+                color: '#991b1b',
+              }}
+            >
               <h4 style={{ margin: '0 0 0.5rem 0', fontWeight: 'bold' }}>❌ Pre-Upload Validation Errors</h4>
               <ul style={{ margin: 0, paddingLeft: '1.2rem' }}>
                 {validationErrors.map((err, idx) => (
@@ -531,53 +620,133 @@ export default function FileUploader({ onJobStarted, onJobCompleted }) {
           )}
 
           {errorMsg && (
-            <div className="alert-box alert-error" style={{ marginBottom: '1rem', padding: '0.75rem 1rem', background: '#fee2e2', border: '1px solid #ef4444', borderRadius: '8px', color: '#991b1b' }}>
+            <div
+              className="alert-box alert-error"
+              style={{
+                marginBottom: '1rem',
+                padding: '0.75rem 1rem',
+                background: '#fee2e2',
+                border: '1px solid #ef4444',
+                borderRadius: '8px',
+                color: '#991b1b',
+              }}
+            >
               ⚠️ {errorMsg}
             </div>
           )}
 
           {/* Automated AI Excel Audit & Pre-Validation Status */}
           {isAuditing && (
-            <div style={{ marginBottom: '1rem', padding: '0.75rem 1rem', background: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: '8px', color: '#1e40af', fontSize: '0.85rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-              🤖 Running AI Excel Audit & Pre-Validation (checking schema, discrepancies & duplicates)...
+            <div
+              style={{
+                marginBottom: '1rem',
+                padding: '0.75rem 1rem',
+                background: '#eff6ff',
+                border: '1px solid #bfdbfe',
+                borderRadius: '8px',
+                color: '#1e40af',
+                fontSize: '0.85rem',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.5rem',
+              }}
+            >
+              🤖 Running AI Excel Audit &amp; Pre-Validation (checking schema, discrepancies &amp; duplicates)...
             </div>
           )}
 
           {aiAuditResult && !isAuditing && (
-            <div className="alert-box" style={{ marginBottom: '1rem', padding: '1rem', background: '#f0fdf4', border: '1px solid #86efac', borderRadius: '8px', color: '#166534' }}>
+            <div
+              className="alert-box"
+              style={{
+                marginBottom: '1rem',
+                padding: '1rem',
+                background: '#f0fdf4',
+                border: '1px solid #86efac',
+                borderRadius: '8px',
+                color: '#166534',
+              }}
+            >
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
                 <h4 style={{ margin: 0, fontWeight: 'bold', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                   🤖 AI Incidents Schema Audit: Passed
                 </h4>
-                <span style={{ fontSize: '0.75rem', background: '#dcfce7', color: '#15803d', padding: '0.25rem 0.6rem', borderRadius: '12px', fontWeight: 'bold' }}>
+                <span
+                  style={{
+                    fontSize: '0.75rem',
+                    background: '#dcfce7',
+                    color: '#15803d',
+                    padding: '0.25rem 0.6rem',
+                    borderRadius: '12px',
+                    fontWeight: 'bold',
+                  }}
+                >
                   Incidents File Verified
                 </span>
               </div>
               <div style={{ fontSize: '0.85rem', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '0.5rem' }}>
-                <div><strong>Rows Validated:</strong> {aiAuditResult.metricsSummary?.totalRowsAnalyzed ?? 'N/A'}</div>
-                <div><strong>Detected Sheet Role:</strong> {aiAuditResult.detectedRoles?.incidentSheet ?? 'Raw'}</div>
-                <div><strong>Parsed Incidents:</strong> {aiAuditResult.metricsSummary?.parsedIncidentsCount ?? 'N/A'}</div>
-                <div><strong>Primary RCA Driver:</strong> {aiAuditResult.metricsSummary?.topRcaBreakdown?.[0]?.rca ?? 'N/A'}</div>
+                <div>
+                  <strong>Rows Validated:</strong> {aiAuditResult.metricsSummary?.totalRowsAnalyzed ?? 'N/A'}
+                </div>
+                <div>
+                  <strong>Detected Sheet Role:</strong> {aiAuditResult.detectedRoles?.incidentSheet ?? 'Raw'}
+                </div>
+                <div>
+                  <strong>Parsed Incidents:</strong> {aiAuditResult.metricsSummary?.parsedIncidentsCount ?? 'N/A'}
+                </div>
+                <div>
+                  <strong>Primary RCA Driver:</strong> {aiAuditResult.metricsSummary?.topRcaBreakdown?.[0]?.rca ?? 'N/A'}
+                </div>
               </div>
             </div>
           )}
 
           {inventoryAuditResult && (
-            <div className="alert-box" style={{ marginBottom: '1rem', padding: '1rem', background: '#f0fdf4', border: '1px solid #86efac', borderRadius: '8px', color: '#166534' }}>
+            <div
+              className="alert-box"
+              style={{
+                marginBottom: '1rem',
+                padding: '1rem',
+                background: '#f0fdf4',
+                border: '1px solid #86efac',
+                borderRadius: '8px',
+                color: '#166534',
+              }}
+            >
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
                 <h4 style={{ margin: 0, fontWeight: 'bold', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                   🤖 AI Inventory Schema Audit: Passed
                 </h4>
-                <span style={{ fontSize: '0.75rem', background: '#dcfce7', color: '#15803d', padding: '0.25rem 0.6rem', borderRadius: '12px', fontWeight: 'bold' }}>
+                <span
+                  style={{
+                    fontSize: '0.75rem',
+                    background: '#dcfce7',
+                    color: '#15803d',
+                    padding: '0.25rem 0.6rem',
+                    borderRadius: '12px',
+                    fontWeight: 'bold',
+                  }}
+                >
                   Inventory File Verified
                 </span>
               </div>
               <div style={{ fontSize: '0.85rem', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '0.5rem' }}>
-                <div><strong>Total Devices:</strong> {inventoryAuditResult.metricsSummary?.totalDevicesCount ?? 'N/A'}</div>
-                <div><strong>Access Points (APs):</strong> {inventoryAuditResult.metricsSummary?.accessPointsCount ?? 'N/A'}</div>
-                <div><strong>Switches (SWs):</strong> {inventoryAuditResult.metricsSummary?.switchesCount ?? 'N/A'}</div>
-                <div><strong>Core Devices:</strong> {inventoryAuditResult.metricsSummary?.coreDevicesCount ?? 'N/A'}</div>
-                <div><strong>Locations Mapped:</strong> {inventoryAuditResult.metricsSummary?.locationsDetectedCount ?? 'N/A'} ({inventoryAuditResult.metricsSummary?.detectedLocations?.join(', ') || 'None'})</div>
+                <div>
+                  <strong>Total Devices:</strong> {inventoryAuditResult.metricsSummary?.totalDevicesCount ?? 'N/A'}
+                </div>
+                <div>
+                  <strong>Access Points (APs):</strong> {inventoryAuditResult.metricsSummary?.accessPointsCount ?? 'N/A'}
+                </div>
+                <div>
+                  <strong>Switches (SWs):</strong> {inventoryAuditResult.metricsSummary?.switchesCount ?? 'N/A'}
+                </div>
+                <div>
+                  <strong>Core Devices:</strong> {inventoryAuditResult.metricsSummary?.coreDevicesCount ?? 'N/A'}
+                </div>
+                <div>
+                  <strong>Locations Mapped:</strong> {inventoryAuditResult.metricsSummary?.locationsDetectedCount ?? 'N/A'} (
+                  {inventoryAuditResult.metricsSummary?.detectedLocations?.join(', ') || 'None'})
+                </div>
               </div>
             </div>
           )}
@@ -601,14 +770,24 @@ export default function FileUploader({ onJobStarted, onJobCompleted }) {
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.85rem' }}>
                 <span style={{ fontSize: '1.15rem' }}>📑</span>
                 <div>
-                  <strong>Worksheet & Field Mapping:</strong>{' '}
+                  <strong>Worksheet &amp; Field Mapping:</strong>{' '}
                   <span style={{ color: 'var(--text-secondary)' }}>
                     {customSheetMapping?.incidentSheet
                       ? `Primary: "${customSheetMapping.incidentSheet}" • ${customSheetMapping.locationSheets?.length || 0} Inv Sheets`
                       : `Auto: "${aiAuditResult?.detectedRoles?.incidentSheet || 'Default'}" • ${aiAuditResult?.detectedRoles?.locationSheets?.length || 0} Inv Sheets`}
                   </span>
                   {customSheetMapping && (
-                    <span style={{ marginLeft: '0.5rem', fontSize: '0.72rem', background: 'rgba(37, 99, 235, 0.15)', color: 'var(--accent-blue)', padding: '0.15rem 0.45rem', borderRadius: '4px', fontWeight: 600 }}>
+                    <span
+                      style={{
+                        marginLeft: '0.5rem',
+                        fontSize: '0.72rem',
+                        background: 'rgba(37, 99, 235, 0.15)',
+                        color: 'var(--accent-blue)',
+                        padding: '0.15rem 0.45rem',
+                        borderRadius: '4px',
+                        fontWeight: 600,
+                      }}
+                    >
                       Customized
                     </span>
                   )}
@@ -640,17 +819,8 @@ export default function FileUploader({ onJobStarted, onJobCompleted }) {
           {/* Dropzone File Upload Grid */}
           <div className="dropzone-grid">
             {/* Incident File Dropzone */}
-            <div
-              className={`dropzone-card mandatory ${incidentFile ? 'file-loaded' : ''}`}
-              onClick={() => incidentRef.current?.click()}
-            >
-              <input
-                type="file"
-                ref={incidentRef}
-                accept=".xlsx,.xls"
-                onChange={handleIncidentSelect}
-                style={{ display: 'none' }}
-              />
+            <div className={`dropzone-card mandatory ${incidentFile ? 'file-loaded' : ''}`} onClick={() => incidentRef.current?.click()}>
+              <input type="file" ref={incidentRef} accept=".xlsx,.xls" onChange={handleIncidentSelect} style={{ display: 'none' }} />
               <div className="dropzone-icon">📁</div>
               <div className="dropzone-title">Incident Excel File (Mandatory)</div>
               <div className="dropzone-desc">
@@ -689,17 +859,8 @@ export default function FileUploader({ onJobStarted, onJobCompleted }) {
             </div>
 
             {/* Inventory File Dropzone */}
-            <div
-              className={`dropzone-card optional ${inventoryFile ? 'file-loaded' : ''}`}
-              onClick={() => inventoryRef.current?.click()}
-            >
-              <input
-                type="file"
-                ref={inventoryRef}
-                accept=".xlsx,.xls"
-                onChange={handleInventorySelect}
-                style={{ display: 'none' }}
-              />
+            <div className={`dropzone-card optional ${inventoryFile ? 'file-loaded' : ''}`} onClick={() => inventoryRef.current?.click()}>
+              <input type="file" ref={inventoryRef} accept=".xlsx,.xls" onChange={handleInventorySelect} style={{ display: 'none' }} />
               <div className="dropzone-icon">📋</div>
               <div className="dropzone-title">Device Inventory File (Optional)</div>
               <div className="dropzone-desc">
@@ -746,34 +907,33 @@ export default function FileUploader({ onJobStarted, onJobCompleted }) {
               disabled={status === 'processing' || !incidentFile}
               style={{ padding: '0.8rem 2rem', fontSize: '1rem', fontWeight: 'bold', cursor: incidentFile ? 'pointer' : 'not-allowed' }}
             >
-              {status === 'processing' ? (
-                <>⏳ {stageText}</>
-              ) : (
-                <>⚡ Validate & Generate QBR Reports</>
-              )}
+              {status === 'processing' ? <>⏳ {stageText}</> : <>⚡ Validate &amp; Generate QBR Reports</>}
             </button>
           </div>
         </form>
 
         {/* Processing Spinner / Progress Indicator */}
         {status === 'processing' && (
-          <div className="processing-indicator" style={{
-            marginTop: '1.5rem',
-            padding: '1.25rem',
-            background: '#eff6ff',
-            border: '1px solid #bfdbfe',
-            borderRadius: '10px',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '1rem'
-          }}>
+          <div
+            className="processing-indicator"
+            style={{
+              marginTop: '1.5rem',
+              padding: '1.25rem',
+              background: '#eff6ff',
+              border: '1px solid #bfdbfe',
+              borderRadius: '10px',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '1rem',
+            }}
+          >
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '1rem' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
                 <div className="spinner"></div>
                 <div className="processing-text">
                   <h4 style={{ margin: 0, color: '#1d4ed8' }}>{stageText}</h4>
                   <p style={{ margin: '0.2rem 0 0 0', fontSize: '0.85rem', color: '#3b82f6' }}>
-                    Processing workbooks • Applying rules • Calculating uptime & SLA metrics • Building PowerPoint presentation
+                    Processing workbooks • Applying rules • Calculating uptime &amp; SLA metrics • Building PowerPoint presentation
                   </p>
                 </div>
               </div>
@@ -790,7 +950,7 @@ export default function FileUploader({ onJobStarted, onJobCompleted }) {
                   fontWeight: 600,
                   fontSize: '0.85rem',
                   cursor: isCancelling ? 'not-allowed' : 'pointer',
-                  whiteSpace: 'nowrap'
+                  whiteSpace: 'nowrap',
                 }}
               >
                 {isCancelling ? 'Cancelling...' : '✕ Cancel Job'}
@@ -799,33 +959,46 @@ export default function FileUploader({ onJobStarted, onJobCompleted }) {
 
             {/* Live Progress Bar */}
             <div style={{ marginTop: '0.25rem' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.8rem', color: '#1e40af', fontWeight: 600, marginBottom: '0.35rem' }}>
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  fontSize: '0.8rem',
+                  color: '#1e40af',
+                  fontWeight: 600,
+                  marginBottom: '0.35rem',
+                }}
+              >
                 <span>Progress</span>
                 <span>{progressPercent}%</span>
               </div>
               <div style={{ width: '100%', height: '8px', background: '#dbeafe', borderRadius: '4px', overflow: 'hidden' }}>
-                <div style={{
-                  width: `${progressPercent}%`,
-                  height: '100%',
-                  background: 'linear-gradient(90deg, #3b82f6, #1d4ed8)',
-                  borderRadius: '4px',
-                  transition: 'width 0.4s ease',
-                }} />
+                <div
+                  style={{
+                    width: `${progressPercent}%`,
+                    height: '100%',
+                    background: 'linear-gradient(90deg, #3b82f6, #1d4ed8)',
+                    borderRadius: '4px',
+                    transition: 'width 0.4s ease',
+                  }}
+                />
               </div>
             </div>
 
             {/* Sequential Steps Cards */}
-            <div style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
-              gap: '0.75rem',
-              marginTop: '0.25rem',
-              paddingTop: '0.75rem',
-              borderTop: '1px solid #dbeafe'
-            }}>
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
+                gap: '0.75rem',
+                marginTop: '0.25rem',
+                paddingTop: '0.75rem',
+                borderTop: '1px solid #dbeafe',
+              }}
+            >
               {PROCESSING_STEPS.map((step, idx) => {
-                const isDone = currentStepIndex > idx || status === 'completed';
-                const isActive = currentStepIndex === idx && status !== 'completed';
+                const isDone = currentStepIndex > idx || status === ('completed' as UploadStatus);
+                const isActive = currentStepIndex === idx && status !== ('completed' as UploadStatus);
                 return (
                   <div
                     key={step.id}
@@ -840,17 +1013,21 @@ export default function FileUploader({ onJobStarted, onJobCompleted }) {
                   >
                     <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', marginBottom: '0.2rem' }}>
                       <span style={{ fontSize: '1.1rem' }}>{isDone ? '✅' : step.icon}</span>
-                      <strong style={{
-                        fontSize: '0.85rem',
-                        color: isActive ? '#1d4ed8' : isDone ? '#15803d' : '#64748b'
-                      }}>
+                      <strong
+                        style={{
+                          fontSize: '0.85rem',
+                          color: isActive ? '#1d4ed8' : isDone ? '#15803d' : '#64748b',
+                        }}
+                      >
                         {step.label}
                       </strong>
                     </div>
-                    <div style={{
-                      fontSize: '0.75rem',
-                      color: isActive ? '#2563eb' : isDone ? '#16a34a' : '#94a3b8'
-                    }}>
+                    <div
+                      style={{
+                        fontSize: '0.75rem',
+                        color: isActive ? '#2563eb' : isDone ? '#16a34a' : '#94a3b8',
+                      }}
+                    >
                       {step.desc}
                     </div>
                   </div>

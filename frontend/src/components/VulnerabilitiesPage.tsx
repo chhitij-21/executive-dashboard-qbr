@@ -1,4 +1,4 @@
-// frontend/src/components/VulnerabilitiesPage.jsx
+// frontend/src/components/VulnerabilitiesPage.tsx
 // Automated Vulnerabilities Dashboard powered by official Cisco PSIRT openVuln API (v2).
 // Flat, printable, dense table layout sorted by CVSS & Date with client-side pagination, severity pills, truncation & tracking.
 
@@ -6,10 +6,44 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { API_BASE_URL, apiFetch } from '../config/api';
 import { useAuth } from '../context/AuthContext';
 
+type ScopeMode = 'CLIENT' | 'GLOBAL';
+type DatePreset = 'ALL' | 'WEEK' | 'MONTH' | 'CUSTOM';
+type SeverityFilter = 'ALL' | 'CRITICAL' | 'HIGH' | 'MEDIUM';
+type ProductFilter = 'ALL' | 'MERAKI' | 'CATALYST' | 'FIREPOWER' | 'ISE';
+type SortField = 'DATE' | 'CVSS';
+
+interface ChecklistItem {
+  id: string;
+  label: string;
+  done: boolean;
+}
+
+interface VulnerabilityRecord {
+  cveId: string;
+  advisoryDate: string;
+  product?: string;
+  severity?: string;
+  cvss: number | string;
+  vulnerabilityImpact?: string;
+  fixedRelease?: string;
+  smartMitigation?: string;
+  advisoryLink?: string;
+  priority?: string;
+}
+
+interface VulnerabilitiesResponse {
+  vulnerabilities?: VulnerabilityRecord[];
+  cveList?: VulnerabilityRecord[];
+  lastFetched?: string;
+  filteredCount?: number;
+  totalCount?: number;
+  modelsFound?: string[];
+}
+
 const STORAGE_KEY_TRACKER = 'cisco_psirt_tracker_status';
 const STORAGE_KEY_CHECKLIST = 'cisco_psirt_checklist_state';
 
-const DEFAULT_CHECKLIST = [
+const DEFAULT_CHECKLIST: ChecklistItem[] = [
   { id: 'c1', label: 'Review all Critical & High (P1) Cisco Advisories with network engineering team', done: false },
   { id: 'c2', label: 'Verify affected Catalyst switch & Meraki firmware versions against active inventory', done: false },
   { id: 'c3', label: 'Confirm customer change management / maintenance window approval for patch rollouts', done: false },
@@ -18,24 +52,24 @@ const DEFAULT_CHECKLIST = [
 ];
 
 export default function VulnerabilitiesPage() {
-  const { user, isAdmin, activeClient } = useAuth();
+  const { activeClient } = useAuth();
 
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [syncSuccessMsg, setSyncSuccessMsg] = useState(null);
-  const [syncErrorMsg, setSyncErrorMsg] = useState(null);
-  const [error, setError] = useState(null);
-  const [vulnData, setVulnData] = useState(null);
-  const [scopeMode, setScopeMode] = useState('CLIENT'); // 'CLIENT' (Matched to Active Client) or 'GLOBAL' (All 246 Cisco CVEs)
+  const [syncSuccessMsg, setSyncSuccessMsg] = useState<string | null>(null);
+  const [syncErrorMsg, setSyncErrorMsg] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [vulnData, setVulnData] = useState<VulnerabilitiesResponse | null>(null);
+  const [scopeMode, setScopeMode] = useState<ScopeMode>('CLIENT');
 
   // Filters
-  const [datePreset, setDatePreset] = useState('ALL'); // 'WEEK', 'MONTH', 'ALL', 'CUSTOM'
+  const [datePreset, setDatePreset] = useState<DatePreset>('ALL');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
-  const [selectedSeverity, setSelectedSeverity] = useState('ALL'); // 'ALL', 'CRITICAL', 'HIGH', 'MEDIUM'
-  const [selectedProduct, setSelectedProduct] = useState('ALL'); // 'ALL', 'MERAKI', 'CATALYST', 'FIREPOWER', 'ISE'
-  const [sortField, setSortField] = useState('DATE'); // Default: 'DATE' (Newest First) so latest Meraki/Cisco CVEs appear on Page 1
-  const [showInformational, setShowInformational] = useState(false); // Default: UNCHECKED (hides NA / Informational)
+  const [selectedSeverity, setSelectedSeverity] = useState<SeverityFilter>('ALL');
+  const [selectedProduct, setSelectedProduct] = useState<ProductFilter>('ALL');
+  const [sortField, setSortField] = useState<SortField>('DATE');
+  const [showInformational, setShowInformational] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
 
   // Pagination for flat table (default 15 rows per page)
@@ -43,42 +77,33 @@ export default function VulnerabilitiesPage() {
   const [pageSize, setPageSize] = useState(15);
 
   // Local storage states for remediation tracker & validation checklist
-  const [trackerStatus, setTrackerStatus] = useState(() => {
+  const [trackerStatus] = useState<Record<string, string>>(() => {
     try {
       const saved = localStorage.getItem(STORAGE_KEY_TRACKER);
-      return saved ? JSON.parse(saved) : {};
-    } catch (_) {
+      return saved ? (JSON.parse(saved) as Record<string, string>) : {};
+    } catch {
       return {};
     }
   });
 
-  const [checklist, setChecklist] = useState(() => {
+  const [checklist, setChecklist] = useState<ChecklistItem[]>(() => {
     try {
       const saved = localStorage.getItem(STORAGE_KEY_CHECKLIST);
-      return saved ? JSON.parse(saved) : DEFAULT_CHECKLIST;
-    } catch (_) {
+      return saved ? (JSON.parse(saved) as ChecklistItem[]) : DEFAULT_CHECKLIST;
+    } catch {
       return DEFAULT_CHECKLIST;
     }
   });
 
-  // Save tracker updates
-  const updateTracker = (cveId, status) => {
-    setTrackerStatus((prev) => {
-      const next = { ...prev, [cveId]: status };
-      try {
-        localStorage.setItem(STORAGE_KEY_TRACKER, JSON.stringify(next));
-      } catch (_) {}
-      return next;
-    });
-  };
-
   // Toggle checklist item
-  const toggleChecklistItem = (id) => {
+  const toggleChecklistItem = (id: string) => {
     setChecklist((prev) => {
       const next = prev.map((item) => (item.id === id ? { ...item, done: !item.done } : item));
       try {
         localStorage.setItem(STORAGE_KEY_CHECKLIST, JSON.stringify(next));
-      } catch (_) {}
+      } catch {
+        // ignore storage quota errors
+      }
       return next;
     });
   };
@@ -88,27 +113,27 @@ export default function VulnerabilitiesPage() {
     setChecklist(DEFAULT_CHECKLIST);
     try {
       localStorage.setItem(STORAGE_KEY_CHECKLIST, JSON.stringify(DEFAULT_CHECKLIST));
-    } catch (_) {}
+    } catch {
+      // ignore storage quota errors
+    }
   };
 
   // Fetch vulnerabilities from backend
-  const loadVulnerabilities = async (signal) => {
+  const loadVulnerabilities = async (signal?: AbortSignal) => {
     setLoading(true);
     setError(null);
     try {
-      const clientQuery = (scopeMode === 'CLIENT' && activeClient?.id)
-        ? `?clientId=${encodeURIComponent(activeClient.id)}`
-        : '';
+      const clientQuery = scopeMode === 'CLIENT' && activeClient?.id ? `?clientId=${encodeURIComponent(activeClient.id)}` : '';
       const res = await apiFetch(`${API_BASE_URL}/api/v1/vulnerabilities${clientQuery}`, { signal });
       if (!res.ok) {
         throw new Error(`Failed to fetch vulnerabilities (HTTP ${res.status})`);
       }
-      const data = await res.json();
+      const data = (await res.json()) as VulnerabilitiesResponse;
       setVulnData(data);
     } catch (err) {
-      if (err.name === 'AbortError') return;
+      if (err instanceof Error && err.name === 'AbortError') return;
       console.error('[VulnerabilitiesPage] Load error:', err);
-      setError(err.message || 'Unable to connect to vulnerabilities API');
+      setError(err instanceof Error ? err.message : 'Unable to connect to vulnerabilities API');
     } finally {
       setLoading(false);
     }
@@ -123,7 +148,14 @@ export default function VulnerabilitiesPage() {
       const res = await apiFetch(`${API_BASE_URL}/api/v1/vulnerabilities/refresh?count=100`, {
         method: 'POST',
       });
-      const data = await res.json().catch(() => ({}));
+      const data = (await res.json().catch(() => ({}))) as {
+        success?: boolean;
+        error?: string;
+        details?: string;
+        cveCount?: number;
+        advisoryCount?: number;
+        message?: string;
+      };
       if (!res.ok || data.success === false) {
         throw new Error(data.error || data.details || `Sync failed (HTTP ${res.status})`);
       }
@@ -133,7 +165,8 @@ export default function VulnerabilitiesPage() {
       await loadVulnerabilities();
     } catch (err) {
       console.error('[VulnerabilitiesPage] Refresh error:', err);
-      setSyncErrorMsg(`Notice: ${err.message || 'Sync failed'}. Utilizing verified Cisco PSIRT catalog.`);
+      const msg = err instanceof Error ? err.message : 'Sync failed';
+      setSyncErrorMsg(`Notice: ${msg}. Utilizing verified Cisco PSIRT catalog.`);
       setTimeout(() => setSyncErrorMsg(null), 8000);
     } finally {
       setRefreshing(false);
@@ -195,7 +228,16 @@ export default function VulnerabilitiesPage() {
           const prodTxt = `${item.product || ''} ${item.vulnerabilityImpact || ''}`.toLowerCase();
           if (selectedProduct === 'MERAKI' && !prodTxt.includes('meraki')) return false;
           if (selectedProduct === 'CATALYST' && !prodTxt.includes('catalyst') && !prodTxt.includes('ios xe') && !prodTxt.includes('ios-xe')) return false;
-          if (selectedProduct === 'FIREPOWER' && !prodTxt.includes('ftd') && !prodTxt.includes('fmc') && !prodTxt.includes('firepower') && !prodTxt.includes('adaptive security appliance') && !prodTxt.includes('secure firewall')) return false;
+          if (
+            selectedProduct === 'FIREPOWER' &&
+            !prodTxt.includes('ftd') &&
+            !prodTxt.includes('fmc') &&
+            !prodTxt.includes('firepower') &&
+            !prodTxt.includes('adaptive security appliance') &&
+            !prodTxt.includes('secure firewall')
+          ) {
+            return false;
+          }
           if (selectedProduct === 'ISE' && !prodTxt.includes('identity services engine') && !prodTxt.includes('ise')) return false;
         }
 
@@ -216,13 +258,13 @@ export default function VulnerabilitiesPage() {
           const dateB = b.advisoryDate || '';
           const cmp = dateB.localeCompare(dateA);
           if (cmp !== 0) return cmp;
-          const cvssA = parseFloat(a.cvss) || 0;
-          const cvssB = parseFloat(b.cvss) || 0;
+          const cvssA = parseFloat(String(a.cvss)) || 0;
+          const cvssB = parseFloat(String(b.cvss)) || 0;
           return cvssB - cvssA;
         }
         // CVSS Score (Descending) — highest first
-        const cvssA = parseFloat(a.cvss) || 0;
-        const cvssB = parseFloat(b.cvss) || 0;
+        const cvssA = parseFloat(String(a.cvss)) || 0;
+        const cvssB = parseFloat(String(b.cvss)) || 0;
         if (cvssB !== cvssA) {
           return cvssB - cvssA;
         }
@@ -257,7 +299,15 @@ export default function VulnerabilitiesPage() {
       const prodTxt = `${item.product || ''} ${item.vulnerabilityImpact || ''}`.toLowerCase();
       if (prodTxt.includes('meraki')) meraki++;
       if (prodTxt.includes('catalyst') || prodTxt.includes('ios xe') || prodTxt.includes('ios-xe')) catalyst++;
-      if (prodTxt.includes('ftd') || prodTxt.includes('fmc') || prodTxt.includes('firepower') || prodTxt.includes('adaptive security appliance') || prodTxt.includes('secure firewall')) firepower++;
+      if (
+        prodTxt.includes('ftd') ||
+        prodTxt.includes('fmc') ||
+        prodTxt.includes('firepower') ||
+        prodTxt.includes('adaptive security appliance') ||
+        prodTxt.includes('secure firewall')
+      ) {
+        firepower++;
+      }
       if (prodTxt.includes('identity services engine') || prodTxt.includes('ise')) ise++;
     }
 
@@ -265,7 +315,7 @@ export default function VulnerabilitiesPage() {
   }, [vulnData, showInformational]);
 
   // Quick switch for product filtering with smart date protection
-  const handleSelectProduct = (productId) => {
+  const handleSelectProduct = (productId: ProductFilter) => {
     setSelectedProduct(productId);
     setCurrentPage(1);
     // If the active date preset would hide all advisories for the chosen product, auto-switch to ALL
@@ -280,10 +330,10 @@ export default function VulnerabilitiesPage() {
   const kpis = useMemo(() => {
     const total = filteredCves.length || 0;
     const p1Count = filteredCves.filter((c) => c.priority === 'P1').length || 0;
-    const p2Count = (total - p1Count) || 0;
+    const p2Count = total - p1Count || 0;
     const criticalCount = filteredCves.filter((c) => (c.severity || '').toLowerCase() === 'critical').length || 0;
     const highCount = filteredCves.filter((c) => (c.severity || '').toLowerCase() === 'high').length || 0;
-    const distinctProducts = (new Set(filteredCves.map((c) => c.product).filter(Boolean)).size) || 0;
+    const distinctProducts = new Set(filteredCves.map((c) => c.product).filter(Boolean)).size || 0;
 
     let patchedCount = 0;
     for (const c of filteredCves) {
@@ -312,7 +362,7 @@ export default function VulnerabilitiesPage() {
   }, [checklist]);
 
   // Truncate product strings (> 60 characters)
-  const formatProductDisplay = (prod) => {
+  const formatProductDisplay = (prod?: string) => {
     if (!prod) return 'Cisco Networking Equipment';
     const clean = String(prod).trim();
     if (clean.length <= 60) return clean;
@@ -320,14 +370,14 @@ export default function VulnerabilitiesPage() {
   };
 
   // Truncate vulnerability / impact strings (> 150 characters)
-  const formatImpactDisplay = (impact) => {
+  const formatImpactDisplay = (impact?: string) => {
     if (!impact) return 'Impact details in Cisco advisory bulletin.';
     const clean = String(impact).trim();
     if (clean.length <= 150) return clean;
     return clean.slice(0, 150) + '...';
   };
 
-  const getSeverityBadgeClass = (sev) => {
+  const getSeverityBadgeClass = (sev?: string) => {
     const s = String(sev || '').toLowerCase();
     if (s === 'critical') return 'badge-critical';
     if (s === 'high') return 'badge-high';
@@ -335,8 +385,8 @@ export default function VulnerabilitiesPage() {
     return 'badge-low';
   };
 
-  const getCvssColor = (score) => {
-    const val = parseFloat(score) || 0;
+  const getCvssColor = (score: number | string) => {
+    const val = parseFloat(String(score)) || 0;
     if (val >= 9.0) return '#ef4444';
     if (val >= 7.0) return '#f97316';
     if (val >= 4.0) return '#eab308';
@@ -346,7 +396,10 @@ export default function VulnerabilitiesPage() {
   return (
     <div className="vulnerabilities-page" style={{ paddingBottom: '3rem' }}>
       {/* Header & Source Attribution */}
-      <div className="section-header" style={{ marginBottom: '1rem', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '1rem' }}>
+      <div
+        className="section-header"
+        style={{ marginBottom: '1rem', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '1rem' }}
+      >
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
             <span style={{ fontSize: '1.6rem' }}>🛡️</span>
@@ -355,15 +408,27 @@ export default function VulnerabilitiesPage() {
             </h2>
           </div>
           <p style={{ margin: '0.25rem 0 0', color: 'var(--text-secondary)', fontSize: '0.85rem' }}>
-            Official Cisco Security Advisories & Common Vulnerabilities (v2 API). Real-time telemetry, zero fabrication.
+            Official Cisco Security Advisories &amp; Common Vulnerabilities (v2 API). Real-time telemetry, zero fabrication.
           </p>
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
           {vulnData?.lastFetched && (
             <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', textAlign: 'right' }}>
-              <div>Last Synced: <strong>{new Date(vulnData.lastFetched).toLocaleString()}</strong></div>
-              <div>Source: <a href="https://developer.cisco.com/psirt/" target="_blank" rel="noopener noreferrer" style={{ color: 'var(--accent-blue)', textDecoration: 'underline' }}>Cisco openVuln API</a></div>
+              <div>
+                Last Synced: <strong>{new Date(vulnData.lastFetched).toLocaleString()}</strong>
+              </div>
+              <div>
+                Source:{' '}
+                <a
+                  href="https://developer.cisco.com/psirt/"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{ color: 'var(--accent-blue)', textDecoration: 'underline' }}
+                >
+                  Cisco openVuln API
+                </a>
+              </div>
             </div>
           )}
 
@@ -381,14 +446,38 @@ export default function VulnerabilitiesPage() {
       </div>
 
       {syncSuccessMsg && (
-        <div className="card pad-sm" style={{ background: 'rgba(16, 185, 129, 0.12)', border: '1px solid #10b981', color: '#065f46', marginBottom: '1rem', display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.85rem' }}>
+        <div
+          className="card pad-sm"
+          style={{
+            background: 'rgba(16, 185, 129, 0.12)',
+            border: '1px solid #10b981',
+            color: '#065f46',
+            marginBottom: '1rem',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '0.5rem',
+            fontSize: '0.85rem',
+          }}
+        >
           <span>✅</span>
           <span>{syncSuccessMsg}</span>
         </div>
       )}
 
       {syncErrorMsg && (
-        <div className="card pad-sm" style={{ background: 'rgba(239, 68, 68, 0.12)', border: '1px solid #ef4444', color: '#991b1b', marginBottom: '1rem', display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.85rem' }}>
+        <div
+          className="card pad-sm"
+          style={{
+            background: 'rgba(239, 68, 68, 0.12)',
+            border: '1px solid #ef4444',
+            color: '#991b1b',
+            marginBottom: '1rem',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '0.5rem',
+            fontSize: '0.85rem',
+          }}
+        >
           <span>⚠️</span>
           <span>{syncErrorMsg}</span>
         </div>
@@ -433,7 +522,9 @@ export default function VulnerabilitiesPage() {
               }}
             >
               <span>🏢</span>
-              <span>Matched to {activeClient?.name || 'Active Client'} ({vulnData?.filteredCount ?? productCounts.all})</span>
+              <span>
+                Matched to {activeClient?.name || 'Active Client'} ({vulnData?.filteredCount ?? productCounts.all})
+              </span>
             </button>
             <button
               type="button"
@@ -466,7 +557,7 @@ export default function VulnerabilitiesPage() {
         </div>
       </div>
 
-      {/* Task 1: Compact KPI Strip (Takes minimal vertical space so Flat Table is immediately visible) */}
+      {/* Compact KPI Strip */}
       <div
         style={{
           display: 'grid',
@@ -475,16 +566,52 @@ export default function VulnerabilitiesPage() {
           marginBottom: '1rem',
         }}
       >
-        <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: '6px', padding: '0.55rem 0.85rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>Total Advisories</span>
+        <div
+          style={{
+            background: 'var(--bg-card)',
+            border: '1px solid var(--border)',
+            borderRadius: '6px',
+            padding: '0.55rem 0.85rem',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+          }}
+        >
+          <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>
+            Total Advisories
+          </span>
           <span style={{ fontSize: '1.15rem', fontWeight: 700, color: 'var(--text-primary)' }}>{kpis.total || 0}</span>
         </div>
-        <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: '6px', padding: '0.55rem 0.85rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <span style={{ fontSize: '0.75rem', fontWeight: 600, color: '#dc2626', textTransform: 'uppercase' }}>P1 Critical / High</span>
+        <div
+          style={{
+            background: 'var(--bg-card)',
+            border: '1px solid var(--border)',
+            borderRadius: '6px',
+            padding: '0.55rem 0.85rem',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+          }}
+        >
+          <span style={{ fontSize: '0.75rem', fontWeight: 600, color: '#dc2626', textTransform: 'uppercase' }}>
+            P1 Critical / High
+          </span>
           <span style={{ fontSize: '1.15rem', fontWeight: 700, color: '#dc2626' }}>{kpis.p1Count || 0}</span>
         </div>
-        <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: '6px', padding: '0.55rem 0.85rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>P2 Medium / Low</span>
+        <div
+          style={{
+            background: 'var(--bg-card)',
+            border: '1px solid var(--border)',
+            borderRadius: '6px',
+            padding: '0.55rem 0.85rem',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+          }}
+        >
+          <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>
+            P2 Medium / Low
+          </span>
           <span style={{ fontSize: '1.15rem', fontWeight: 700, color: 'var(--text-primary)' }}>{kpis.p2Count || 0}</span>
         </div>
         {/* Dedicated Cisco Meraki Card */}
@@ -504,41 +631,69 @@ export default function VulnerabilitiesPage() {
           title="Click to view Cisco Meraki advisories (MX / MS / MR)"
         >
           <div style={{ display: 'flex', flexDirection: 'column' }}>
-            <span style={{ fontSize: '0.75rem', fontWeight: 700, color: '#0284c7', textTransform: 'uppercase' }}>
-              Cisco Meraki
-            </span>
+            <span style={{ fontSize: '0.75rem', fontWeight: 700, color: '#0284c7', textTransform: 'uppercase' }}>Cisco Meraki</span>
             <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>
               {selectedProduct === 'MERAKI' ? 'Active Filter ✕' : 'Click to Filter'}
             </span>
           </div>
-          <span style={{ fontSize: '1.15rem', fontWeight: 700, color: '#0284c7' }}>
-            {productCounts.meraki}
-          </span>
+          <span style={{ fontSize: '1.15rem', fontWeight: 700, color: '#0284c7' }}>{productCounts.meraki}</span>
         </div>
-        <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: '6px', padding: '0.55rem 0.85rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>Affected Products</span>
+        <div
+          style={{
+            background: 'var(--bg-card)',
+            border: '1px solid var(--border)',
+            borderRadius: '6px',
+            padding: '0.55rem 0.85rem',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+          }}
+        >
+          <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>
+            Affected Products
+          </span>
           <span style={{ fontSize: '1.15rem', fontWeight: 700, color: 'var(--text-primary)' }}>{kpis.distinctProducts || 0}</span>
         </div>
-        <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: '6px', padding: '0.55rem 0.85rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>Remediation Progress</span>
-          <span style={{ fontSize: '1.15rem', fontWeight: 700, color: kpis.patchedCount === kpis.total && kpis.total > 0 ? 'var(--accent-green)' : 'var(--text-primary)' }}>
+        <div
+          style={{
+            background: 'var(--bg-card)',
+            border: '1px solid var(--border)',
+            borderRadius: '6px',
+            padding: '0.55rem 0.85rem',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+          }}
+        >
+          <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>
+            Remediation Progress
+          </span>
+          <span
+            style={{
+              fontSize: '1.15rem',
+              fontWeight: 700,
+              color: kpis.patchedCount === kpis.total && kpis.total > 0 ? 'var(--accent-green)' : 'var(--text-primary)',
+            }}
+          >
             {kpis.patchedCount || 0} / {kpis.total || 0}
           </span>
         </div>
       </div>
 
-      {/* Filter Toolbar with Quick Pills, Informational Toggle, and Search */}
+      {/* Filter Toolbar */}
       <div className="card pad-md" style={{ marginBottom: '1.25rem', background: 'var(--bg-card)' }}>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.9rem', alignItems: 'center', justifyContent: 'space-between' }}>
           {/* Preset Buttons */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
             <span style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-secondary)' }}>TIME:</span>
-            {[
-              { id: 'ALL', label: 'All' },
-              { id: 'WEEK', label: 'Last 7 Days' },
-              { id: 'MONTH', label: 'Last 30 Days' },
-              { id: 'CUSTOM', label: 'Custom' },
-            ].map((p) => (
+            {(
+              [
+                { id: 'ALL', label: 'All' },
+                { id: 'WEEK', label: 'Last 7 Days' },
+                { id: 'MONTH', label: 'Last 30 Days' },
+                { id: 'CUSTOM', label: 'Custom' },
+              ] as const
+            ).map((p) => (
               <button
                 key={p.id}
                 onClick={() => setDatePreset(p.id)}
@@ -553,12 +708,14 @@ export default function VulnerabilitiesPage() {
           {/* Quick Severity Pills */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', flexWrap: 'wrap' }}>
             <span style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-secondary)' }}>SEVERITY:</span>
-            {[
-              { id: 'ALL', label: 'All', color: 'var(--accent-blue)', bg: 'rgba(37, 99, 235, 0.12)' },
-              { id: 'CRITICAL', label: 'Critical', color: '#dc2626', bg: 'rgba(220, 38, 38, 0.15)' },
-              { id: 'HIGH', label: 'High', color: '#ea580c', bg: 'rgba(234, 88, 12, 0.15)' },
-              { id: 'MEDIUM', label: 'Medium', color: '#d97706', bg: 'rgba(217, 119, 6, 0.15)' },
-            ].map((s) => {
+            {(
+              [
+                { id: 'ALL', label: 'All', color: 'var(--accent-blue)', bg: 'rgba(37, 99, 235, 0.12)' },
+                { id: 'CRITICAL', label: 'Critical', color: '#dc2626', bg: 'rgba(220, 38, 38, 0.15)' },
+                { id: 'HIGH', label: 'High', color: '#ea580c', bg: 'rgba(234, 88, 12, 0.15)' },
+                { id: 'MEDIUM', label: 'Medium', color: '#d97706', bg: 'rgba(217, 119, 6, 0.15)' },
+              ] as const
+            ).map((s) => {
               const isActive = selectedSeverity === s.id;
               return (
                 <button
@@ -583,16 +740,18 @@ export default function VulnerabilitiesPage() {
             })}
           </div>
 
-          {/* Quick Product Filter Strip with dynamic counts */}
+          {/* Quick Product Filter Strip */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', flexWrap: 'wrap' }}>
             <span style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-secondary)' }}>PRODUCT:</span>
-            {[
-              { id: 'ALL', label: `All (${productCounts.all})` },
-              { id: 'MERAKI', label: `Cisco Meraki (${productCounts.meraki})` },
-              { id: 'CATALYST', label: `Catalyst / IOS XE (${productCounts.catalyst})` },
-              { id: 'FIREPOWER', label: `Firepower / FTD (${productCounts.firepower})` },
-              { id: 'ISE', label: `ISE (${productCounts.ise})` },
-            ].map((p) => {
+            {(
+              [
+                { id: 'ALL', label: `All (${productCounts.all})` },
+                { id: 'MERAKI', label: `Cisco Meraki (${productCounts.meraki})` },
+                { id: 'CATALYST', label: `Catalyst / IOS XE (${productCounts.catalyst})` },
+                { id: 'FIREPOWER', label: `Firepower / FTD (${productCounts.firepower})` },
+                { id: 'ISE', label: `ISE (${productCounts.ise})` },
+              ] as const
+            ).map((p) => {
               const isActive = selectedProduct === p.id;
               const isMerakiBtn = p.id === 'MERAKI';
               return (
@@ -606,14 +765,16 @@ export default function VulnerabilitiesPage() {
                     borderRadius: '9999px',
                     fontWeight: isActive ? 700 : 500,
                     border: isActive
-                      ? isMerakiBtn ? '1.5px solid #0284c7' : '1.5px solid var(--accent-blue)'
+                      ? isMerakiBtn
+                        ? '1.5px solid #0284c7'
+                        : '1.5px solid var(--accent-blue)'
                       : '1px solid var(--border)',
                     background: isActive
-                      ? isMerakiBtn ? 'rgba(2, 132, 199, 0.2)' : 'rgba(37, 99, 235, 0.15)'
+                      ? isMerakiBtn
+                        ? 'rgba(2, 132, 199, 0.2)'
+                        : 'rgba(37, 99, 235, 0.15)'
                       : 'var(--bg-secondary)',
-                    color: isActive
-                      ? isMerakiBtn ? '#0284c7' : 'var(--accent-blue)'
-                      : 'var(--text-secondary)',
+                    color: isActive ? (isMerakiBtn ? '#0284c7' : 'var(--accent-blue)') : 'var(--text-secondary)',
                     cursor: 'pointer',
                     transition: 'all 0.15s ease',
                   }}
@@ -629,7 +790,7 @@ export default function VulnerabilitiesPage() {
             <span style={{ fontWeight: 600, color: 'var(--text-secondary)' }}>SORT:</span>
             <select
               value={sortField}
-              onChange={(e) => setSortField(e.target.value)}
+              onChange={(e) => setSortField(e.target.value as SortField)}
               className="nav-select"
               style={{ fontSize: '0.78rem', padding: '0.22rem 0.5rem', borderRadius: '6px' }}
             >
@@ -664,7 +825,17 @@ export default function VulnerabilitiesPage() {
 
         {/* Custom Range Inputs */}
         {datePreset === 'CUSTOM' && (
-          <div style={{ marginTop: '0.75rem', paddingTop: '0.75rem', borderTop: '1px solid var(--border)', display: 'flex', gap: '1rem', alignItems: 'center', flexWrap: 'wrap' }}>
+          <div
+            style={{
+              marginTop: '0.75rem',
+              paddingTop: '0.75rem',
+              borderTop: '1px solid var(--border)',
+              display: 'flex',
+              gap: '1rem',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+            }}
+          >
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
               <label style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>From:</label>
               <input
@@ -704,7 +875,7 @@ export default function VulnerabilitiesPage() {
 
       {!loading && !error && (
         <>
-          {/* Task 2: Rebuilt Flat Table (Print-ready report style, exactly 8 columns, zebra striped, visible immediately) */}
+          {/* Flat Printable Table */}
           <div className="card pad-md" style={{ marginBottom: '1.75rem' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.85rem', flexWrap: 'wrap', gap: '0.5rem' }}>
               <div>
@@ -815,7 +986,6 @@ export default function VulnerabilitiesPage() {
                     paginatedRows.map((row, idx) => {
                       const sNo = (currentPage - 1) * pageSize + idx + 1;
                       const isEven = idx % 2 === 0;
-                      const isMerakiRow = (row.product || '').toLowerCase().includes('meraki');
                       return (
                         <tr
                           key={`${row.cveId}-${idx}`}
@@ -825,15 +995,36 @@ export default function VulnerabilitiesPage() {
                             transition: 'background 0.15s',
                           }}
                         >
-                          <td style={{ padding: '0.55rem 0.5rem', color: 'var(--text-muted)', fontWeight: 500, textAlign: 'center', borderRight: '1px solid var(--border)' }}>
+                          <td
+                            style={{
+                              padding: '0.55rem 0.5rem',
+                              color: 'var(--text-muted)',
+                              fontWeight: 500,
+                              textAlign: 'center',
+                              borderRight: '1px solid var(--border)',
+                            }}
+                          >
                             {sNo}
                           </td>
-                          <td style={{ padding: '0.55rem 0.6rem', color: 'var(--text-secondary)', whiteSpace: 'nowrap', borderRight: '1px solid var(--border)' }}>
+                          <td
+                            style={{
+                              padding: '0.55rem 0.6rem',
+                              color: 'var(--text-secondary)',
+                              whiteSpace: 'nowrap',
+                              borderRight: '1px solid var(--border)',
+                            }}
+                          >
                             {row.advisoryDate}
                           </td>
                           {/* Truncated product display with hover tooltip & Multi-platform badges */}
                           <td
-                            style={{ padding: '0.55rem 0.6rem', color: 'var(--text-primary)', fontWeight: 500, maxWidth: '220px', borderRight: '1px solid var(--border)' }}
+                            style={{
+                              padding: '0.55rem 0.6rem',
+                              color: 'var(--text-primary)',
+                              fontWeight: 500,
+                              maxWidth: '220px',
+                              borderRight: '1px solid var(--border)',
+                            }}
                             title={row.product}
                           >
                             {(() => {
@@ -857,7 +1048,13 @@ export default function VulnerabilitiesPage() {
                                   </span>
                                 );
                               }
-                              if (pText.includes('ftd') || pText.includes('fmc') || pText.includes('firepower') || pText.includes('adaptive security appliance') || pText.includes('secure firewall')) {
+                              if (
+                                pText.includes('ftd') ||
+                                pText.includes('fmc') ||
+                                pText.includes('firepower') ||
+                                pText.includes('adaptive security appliance') ||
+                                pText.includes('secure firewall')
+                              ) {
                                 return (
                                   <span
                                     style={{
@@ -919,7 +1116,15 @@ export default function VulnerabilitiesPage() {
                             {formatProductDisplay(row.product)}
                           </td>
                           {/* CVE ID with clickable link to Cisco advisory */}
-                          <td style={{ padding: '0.55rem 0.6rem', fontWeight: 600, color: 'var(--accent-blue)', whiteSpace: 'nowrap', borderRight: '1px solid var(--border)' }}>
+                          <td
+                            style={{
+                              padding: '0.55rem 0.6rem',
+                              fontWeight: 600,
+                              color: 'var(--accent-blue)',
+                              whiteSpace: 'nowrap',
+                              borderRight: '1px solid var(--border)',
+                            }}
+                          >
                             {row.advisoryLink ? (
                               <a
                                 href={row.advisoryLink}
@@ -935,12 +1140,17 @@ export default function VulnerabilitiesPage() {
                             )}
                           </td>
                           <td style={{ padding: '0.55rem 0.5rem', borderRight: '1px solid var(--border)' }}>
-                            <span className={`badge ${getSeverityBadgeClass(row.severity)}`}>
-                              {row.severity}
-                            </span>
+                            <span className={`badge ${getSeverityBadgeClass(row.severity)}`}>{row.severity}</span>
                           </td>
-                          <td style={{ padding: '0.55rem 0.5rem', fontWeight: 700, color: getCvssColor(row.cvss), borderRight: '1px solid var(--border)' }}>
-                            {row.cvss.toFixed(1)}
+                          <td
+                            style={{
+                              padding: '0.55rem 0.5rem',
+                              fontWeight: 700,
+                              color: getCvssColor(row.cvss),
+                              borderRight: '1px solid var(--border)',
+                            }}
+                          >
+                            {Number(row.cvss || 0).toFixed(1)}
                           </td>
                           {/* Truncated Impact with hover tooltip */}
                           <td
@@ -982,7 +1192,18 @@ export default function VulnerabilitiesPage() {
             </div>
 
             {/* Pagination Controls */}
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '1rem', paddingTop: '0.75rem', borderTop: '1px solid var(--border)', flexWrap: 'wrap', gap: '0.75rem' }}>
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                marginTop: '1rem',
+                paddingTop: '0.75rem',
+                borderTop: '1px solid var(--border)',
+                flexWrap: 'wrap',
+                gap: '0.75rem',
+              }}
+            >
               <div style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
                 Showing <strong>{startEntry}</strong> to <strong>{endEntry}</strong> of <strong>{totalEntries}</strong> entries
               </div>
@@ -1034,10 +1255,19 @@ export default function VulnerabilitiesPage() {
 
           {/* Validation Checklist & Operational Remediation Protocol */}
           <div className="card pad-md" style={{ background: 'var(--bg-card)' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.8rem', flexWrap: 'wrap', gap: '0.5rem' }}>
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                marginBottom: '0.8rem',
+                flexWrap: 'wrap',
+                gap: '0.5rem',
+              }}
+            >
               <div>
                 <h3 style={{ fontSize: '1.15rem', fontWeight: 600, color: 'var(--text-primary)', margin: 0 }}>
-                  📋 Operational Remediation Checklist & Audit Progress
+                  📋 Operational Remediation Checklist &amp; Audit Progress
                 </h3>
                 <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
                   Step-by-step engineering checklist saved locally in browser. Complete before closing security tickets.
@@ -1047,11 +1277,7 @@ export default function VulnerabilitiesPage() {
                 <span style={{ fontSize: '0.85rem', fontWeight: 600, color: checklistProgress === 100 ? 'var(--accent-green)' : 'var(--text-secondary)' }}>
                   {checklistProgress}% Completed
                 </span>
-                <button
-                  onClick={resetChecklist}
-                  className="btn btn-ghost"
-                  style={{ fontSize: '0.75rem', padding: '0.2rem 0.5rem' }}
-                >
+                <button onClick={resetChecklist} className="btn btn-ghost" style={{ fontSize: '0.75rem', padding: '0.2rem 0.5rem' }}>
                   Reset
                 </button>
               </div>
