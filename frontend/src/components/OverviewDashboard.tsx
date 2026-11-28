@@ -1,7 +1,7 @@
-// frontend/src/components/OverviewDashboard.jsx
+// frontend/src/components/OverviewDashboard.tsx
 import React, { useMemo, useState, useEffect } from 'react';
 import LineageModal from './LineageModal';
-import QoQCompareModal from './QoQCompareModal';
+import QoQCompareModal, { type QoQComparisonData } from './QoQCompareModal';
 import DataHealthModal from './DataHealthModal';
 import {
   Server,
@@ -14,11 +14,8 @@ import {
   ArrowDownRight,
   ExternalLink,
   ShieldCheck,
-  AlertCircle,
   BarChart3,
   Download,
-  Building2,
-  Sparkles
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -34,27 +31,135 @@ import {
   Pie,
   Cell,
   ReferenceLine,
-  Legend
 } from 'recharts';
-import { useAuth } from '../context/AuthContext';
+import { useAuth, type AuthContextValue } from '../context/AuthContext';
 import { API_BASE_URL, apiFetch } from '../config/api';
+import type { QbrData, Anomaly, SiteSummaryRow, ExecutiveSummary, RcaAnalytics } from '../../../shared/types/qbr';
+
+interface SparklinePoint {
+  value: number;
+}
+
+interface OverviewQoQKpiMetric {
+  current?: number | string;
+  prior?: number | string;
+  formattedDelta?: string;
+  direction?: 'improved' | 'degraded' | 'neutral' | string;
+  sparkline?: SparklinePoint[];
+}
+
+interface OverviewQoQComparison extends Omit<QoQComparisonData, 'kpis'> {
+  kpis?: {
+    overallUptime?: OverviewQoQKpiMetric;
+    jflUptime?: OverviewQoQKpiMetric;
+    proactiveUptime?: OverviewQoQKpiMetric;
+    totalIncidents?: OverviewQoQKpiMetric;
+    slaCompliance?: OverviewQoQKpiMetric;
+    healthScore?: OverviewQoQKpiMetric;
+    [key: string]: OverviewQoQKpiMetric | undefined;
+  };
+}
+
+interface OverviewIncidentRow {
+  DeviceID?: string;
+  SerialNo?: string;
+  Hostname?: string;
+  device_name?: string;
+  deviceName?: string;
+  TicketNumber?: string;
+  IncidentNumber?: string;
+  IncidentID?: string;
+  RCA?: string;
+  Description?: string;
+  ShortDescription?: string;
+  Category?: string;
+  Location?: string;
+  SiteID?: string;
+  CreatedTime?: string;
+  OpenTime?: unknown;
+  Priority?: string | number;
+  Severity?: string | number;
+  sla_status?: string;
+  Status?: string;
+  RawStatus?: string;
+  [key: string]: unknown;
+}
+
+interface OverviewSiteRow extends SiteSummaryRow {
+  uniqueAPsWithIncidents?: number;
+}
+
+interface OverviewQbrData extends Omit<QbrData, 'qoqComparison' | 'incidents' | 'siteSummary' | 'executiveSummary' | 'rcaAnalytics'> {
+  client_id?: string;
+  executiveSummary?: ExecutiveSummary & {
+    reportingPeriod?: string;
+    incidentFreePercent?: number | string;
+    uniqueAPsWithIncidents?: number;
+    primaryRca?: string;
+    primaryRcaForAPs?: string;
+  };
+  siteSummary?: OverviewSiteRow[];
+  incidents?: OverviewIncidentRow[];
+  slaCompliance?: { overall?: number | string };
+  slaAnalytics?: {
+    overallSLAPercent?: number | string;
+    slaTarget?: number;
+    [key: string]: unknown;
+  };
+  incidentAnalytics?: {
+    monthlyTrend?: Array<{ month?: string; name?: string; count?: number; incidents?: number }>;
+    [key: string]: unknown;
+  };
+  trendAnalytics?: {
+    monthly?: Array<{ month?: string; name?: string; count?: number; incidents?: number }>;
+  };
+  rcaAnalytics?: RcaAnalytics & {
+    categories?: Record<string, number | { count?: number }> | Array<{ name?: string; category?: string; rca?: string; count?: number; value?: number }>;
+    breakdown?: Array<{ rca: string; count: number; percentage: string; name?: string; category?: string; value?: number }>;
+  };
+  qoqComparison?: OverviewQoQComparison | null;
+}
+
+interface LiveAnomaliesPayload {
+  success?: boolean;
+  anomalies?: Anomaly[];
+  summary?: {
+    total: number;
+    critical: number;
+    high: number;
+  };
+}
+
+interface LineageTargetState {
+  metricKey: string;
+  metricTitle: string;
+  currentValue: string | number;
+}
+
+export interface OverviewDashboardProps {
+  data?: OverviewQbrData | null;
+  onNavigate?: (tabId: string) => void;
+  activeClientId?: string | null;
+}
 
 const PIE_COLORS = ['#3b82f6', '#8b5cf6', '#10b981', '#f59e0b', '#ef4444', '#06b6d4'];
 
-export default function OverviewDashboard({ data, onNavigate, activeClientId }) {
-  let authContext = null;
+export default function OverviewDashboard({ data, onNavigate, activeClientId }: OverviewDashboardProps) {
+  let authContext: AuthContextValue | null = null;
   try {
     authContext = useAuth();
-  } catch (_) {}
+  } catch {
+    // Allow standalone component test renders outside AuthProvider
+  }
   const activeClient = authContext?.activeClient || null;
   const [downloadingPpt, setDownloadingPpt] = useState(false);
 
-  const [lineageTarget, setLineageTarget] = useState(null);
+  const [lineageTarget, setLineageTarget] = useState<LineageTargetState | null>(null);
   const [isQoQEnabled, setIsQoQEnabled] = useState(false);
   const [isQoQModalOpen, setIsQoQModalOpen] = useState(false);
   const [isDataHealthOpen, setIsDataHealthOpen] = useState(false);
-  const [liveAnomaliesData, setLiveAnomaliesData] = useState(null);
-  const [anomalySeverityFilter, setAnomalySeverityFilter] = useState('ALL');
+  const [liveAnomaliesData, setLiveAnomaliesData] = useState<LiveAnomaliesPayload | null>(null);
+  const [anomalySeverityFilter, setAnomalySeverityFilter] = useState<'ALL' | 'CRITICAL' | 'HIGH'>('ALL');
 
   // Client Switch Reset Guard (Requirement 1 & Roadmap Invariant)
   useEffect(() => {
@@ -65,12 +170,13 @@ export default function OverviewDashboard({ data, onNavigate, activeClientId }) 
   // Fetch live anomalies from /api/v1/anomalies when authenticated (Item #20 UI Wiring)
   useEffect(() => {
     const targetClientId = activeClient?.id || data?.clientId || activeClientId;
-    const token = typeof window !== 'undefined' ? (localStorage.getItem('portal_token') || localStorage.getItem('token')) : null;
+    const token =
+      typeof window !== 'undefined' ? localStorage.getItem('portal_token') || localStorage.getItem('token') : null;
     if (!targetClientId || !token) return;
     const controller = new AbortController();
     apiFetch(`${API_BASE_URL}/api/v1/anomalies?clientId=${encodeURIComponent(targetClientId)}`, { signal: controller.signal })
       .then((res) => (res.ok ? res.json() : null))
-      .then((json) => {
+      .then((json: LiveAnomaliesPayload | null) => {
         if (json && json.success && Array.isArray(json.anomalies)) {
           setLiveAnomaliesData(json);
         }
@@ -101,9 +207,11 @@ export default function OverviewDashboard({ data, onNavigate, activeClientId }) 
         }),
       });
       if (res.ok) {
-        const ticketData = await res.json();
+        const ticketData = (await res.json()) as { downloadTicket?: string };
         if (ticketData.downloadTicket) {
-          const downloadUrl = `${API_BASE_URL}/api/v1/ppt/${data?.jobId || 'latest'}?clientId=${encodeURIComponent(targetClientId)}&ticket=${encodeURIComponent(ticketData.downloadTicket)}`;
+          const downloadUrl = `${API_BASE_URL}/api/v1/ppt/${data?.jobId || 'latest'}?clientId=${encodeURIComponent(
+            targetClientId
+          )}&ticket=${encodeURIComponent(ticketData.downloadTicket)}`;
           window.location.href = downloadUrl;
           return;
         }
@@ -122,7 +230,7 @@ export default function OverviewDashboard({ data, onNavigate, activeClientId }) 
   const qoqDisabledReason = data?.qoq_disabled_reason || qoqComp?.qoq_disabled_reason || null;
   const isToggleDisabled = Boolean(qoqDisabledReason) || !hasPriorQuarter || !isStandardQuarter;
 
-  const renderDeltaBadge = (kpi, unit = '') => {
+  const renderDeltaBadge = (kpi?: OverviewQoQKpiMetric, unit = '') => {
     if (!isQoQEnabled || !kpi) return null;
     const isImproved = kpi.direction === 'improved';
     const isDegraded = kpi.direction === 'degraded';
@@ -145,20 +253,22 @@ export default function OverviewDashboard({ data, onNavigate, activeClientId }) 
         }}
         title={`Prior Quarter: ${kpi.prior}${unit}`}
       >
-        {isImproved ? '▲' : isDegraded ? '▼' : '■'} {kpi.formattedDelta}{unit}
+        {isImproved ? '▲' : isDegraded ? '▼' : '■'} {kpi.formattedDelta}
+        {unit}
       </span>
     );
   };
 
-  const renderMiniSparkline = (kpi) => {
+  const renderMiniSparkline = (kpi?: OverviewQoQKpiMetric) => {
     if (!isQoQEnabled || !kpi?.sparkline || kpi.sparkline.length < 2) return null;
     const isImproved = kpi.direction === 'improved';
     const isDegraded = kpi.direction === 'degraded';
     const stroke = isImproved ? '#16a34a' : isDegraded ? '#dc2626' : '#2563eb';
-    const vals = kpi.sparkline.map(d => d.value);
+    const vals = kpi.sparkline.map((d) => d.value);
     const min = Math.min(...vals);
     const max = Math.max(...vals);
     const range = max - min || 1;
+    const sparklineLen = kpi.sparkline.length;
 
     return (
       <div style={{ marginTop: '0.4rem', height: '20px', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
@@ -169,14 +279,16 @@ export default function OverviewDashboard({ data, onNavigate, activeClientId }) 
             strokeWidth="2"
             strokeLinecap="round"
             strokeLinejoin="round"
-            points={kpi.sparkline.map((d, i) => {
-              const x = (i / (kpi.sparkline.length - 1)) * 44 + 2;
-              const y = 14 - ((d.value - min) / range) * 10;
-              return `${x},${y}`;
-            }).join(' ')}
+            points={kpi.sparkline
+              .map((d, i) => {
+                const x = (i / (sparklineLen - 1)) * 44 + 2;
+                const y = 14 - ((d.value - min) / range) * 10;
+                return `${x},${y}`;
+              })
+              .join(' ')}
           />
           {kpi.sparkline.map((d, i) => {
-            const x = (i / (kpi.sparkline.length - 1)) * 44 + 2;
+            const x = (i / (sparklineLen - 1)) * 44 + 2;
             const y = 14 - ((d.value - min) / range) * 10;
             return <circle key={i} cx={x} cy={y} r="2" fill={stroke} />;
           })}
@@ -185,9 +297,10 @@ export default function OverviewDashboard({ data, onNavigate, activeClientId }) 
       </div>
     );
   };
+
   const exec = data?.executiveSummary || {};
-  const incidents = useMemo(() => Array.isArray(data?.incidents) ? data.incidents : [], [data]);
-  const siteSummary = useMemo(() => Array.isArray(data?.siteSummary) ? data.siteSummary : [], [data]);
+  const incidents = useMemo(() => (Array.isArray(data?.incidents) ? data.incidents : []), [data]);
+  const siteSummary = useMemo(() => (Array.isArray(data?.siteSummary) ? data.siteSummary : []), [data]);
 
   // Total Devices & Incidents directly from executiveSummary and data
   const totalDevices = Number(exec.totalDevices ?? (data?.devices?.length || 0));
@@ -196,11 +309,11 @@ export default function OverviewDashboard({ data, onNavigate, activeClientId }) 
   // atRiskDevices = unique devices in data.incidents
   const atRiskDevices = useMemo(() => {
     if (!incidents || incidents.length === 0) return 0;
-    const devSet = new Set();
+    const devSet = new Set<string>();
     incidents.forEach((i) => {
       const dev = i.DeviceID || i.SerialNo || i.Hostname || i.device_name || i.deviceName;
       if (dev && dev !== 'STOCK' && dev !== 'NA') {
-        devSet.add(dev);
+        devSet.add(String(dev));
       }
     });
     return devSet.size;
@@ -210,8 +323,8 @@ export default function OverviewDashboard({ data, onNavigate, activeClientId }) 
   const healthyDevices = Math.max(0, totalDevices - atRiskDevices);
 
   // SLA Compliance & Target
-  const targetSLA = parseFloat(exec.slaTarget ?? 99.3);
-  const currentSLA = parseFloat(exec.slaCompliance ?? data?.slaCompliance?.overall ?? 0);
+  const targetSLA = parseFloat(String(exec.slaTarget ?? 99.3));
+  const currentSLA = parseFloat(String(exec.slaCompliance ?? data?.slaCompliance?.overall ?? 0));
   const slaDiff = Number((currentSLA - targetSLA).toFixed(2));
   const isSlaBelow = slaDiff < 0;
   const slaDiffText = `${isSlaBelow ? '-' : '+'}${Math.abs(slaDiff).toFixed(2)}% ${isSlaBelow ? 'Below Target' : 'Above Target'}`;
@@ -219,7 +332,7 @@ export default function OverviewDashboard({ data, onNavigate, activeClientId }) 
 
   const healthScore = exec.healthScore ?? 100;
 
-  // Monthly trend for Incidents (Single Line using count from data.incidentAnalytics.monthlyTrend)
+  // Monthly trend for Incidents
   const incidentTrendData = useMemo(() => {
     const rawTrend = data?.incidentAnalytics?.monthlyTrend || data?.trendAnalytics?.monthly;
     if (Array.isArray(rawTrend) && rawTrend.length > 0) {
@@ -245,30 +358,36 @@ export default function OverviewDashboard({ data, onNavigate, activeClientId }) 
     }));
   }, [incidents]);
 
-  // RCA Breakdown data for Donut Chart (strictly from data)
+  // RCA Breakdown data for Donut Chart
   const rcaData = useMemo(() => {
     const bd = data?.rcaAnalytics?.breakdown || data?.rcaAnalytics?.categories;
     if (Array.isArray(bd) && bd.length > 0) {
-      return bd.slice(0, 6).map((item) => ({
-        name: item.name || item.category || item.rca || 'Other',
-        value: Number(item.count || item.value || 0),
-      })).filter((i) => i.value > 0);
+      return bd
+        .slice(0, 6)
+        .map((item) => ({
+          name: item.name || item.category || item.rca || 'Other',
+          value: Number(item.count || item.value || 0),
+        }))
+        .filter((i) => i.value > 0);
     }
     if (bd && typeof bd === 'object' && Object.keys(bd).length > 0) {
-      return Object.entries(bd).slice(0, 6).map(([name, count]) => ({
-        name,
-        value: typeof count === 'number' ? count : Number(count?.count || 0),
-      })).filter((i) => i.value > 0);
+      return Object.entries(bd)
+        .slice(0, 6)
+        .map(([name, count]) => ({
+          name,
+          value: typeof count === 'number' ? count : Number((count as { count?: number })?.count || 0),
+        }))
+        .filter((i) => i.value > 0);
     }
     return [];
   }, [data]);
 
-  // Top 5 Sites by SLA: Map to data.siteSummary.slice(0, 5) using site.proactiveSwitchUptime or site.overallUptime
+  // Top 5 Sites by SLA
   const topSites = useMemo(() => {
     if (!siteSummary || siteSummary.length === 0) return [];
     return siteSummary.slice(0, 5).map((s) => {
       const rawUptime = s.proactiveSwitchUptime ?? s.overallUptime ?? s.jflSwitchUptime ?? s.switchUptime ?? 100;
-      const num = parseFloat(rawUptime);
+      const num = parseFloat(String(rawUptime));
       return {
         name: s.siteId || s.Location || 'Site',
         sla: isNaN(num) ? '100.00' : num.toFixed(2),
@@ -279,23 +398,25 @@ export default function OverviewDashboard({ data, onNavigate, activeClientId }) 
   // Site SLA Performance & Breach Distribution (Item #18)
   const siteSlaChartData = useMemo(() => {
     if (!siteSummary || siteSummary.length === 0) return [];
-    return siteSummary.map((s) => {
-      const rawUptime = s.proactiveSwitchUptime ?? s.overallUptime ?? s.jflSwitchUptime ?? s.switchUptime ?? s.uptime ?? 100;
-      const uptimeNum = parseFloat(rawUptime);
-      const uptime = isNaN(uptimeNum) ? 100 : Number(uptimeNum.toFixed(2));
-      const isBreaching = uptime < targetSLA;
-      return {
-        site: s.siteId || s.Location || s.site || 'Site',
-        uptime,
-        slaTarget: targetSLA,
-        isBreaching,
-        color: isBreaching ? (uptime < 80 ? '#ef4444' : '#f59e0b') : '#10b981',
-        devices: s.devices ?? s.deviceCount ?? (s.switches != null ? Number(s.switches) + Number(s.aps || 0) : null),
-      };
-    }).sort((a, b) => a.uptime - b.uptime);
+    return siteSummary
+      .map((s) => {
+        const rawUptime = s.proactiveSwitchUptime ?? s.overallUptime ?? s.jflSwitchUptime ?? s.switchUptime ?? s.uptime ?? 100;
+        const uptimeNum = parseFloat(String(rawUptime));
+        const uptime = isNaN(uptimeNum) ? 100 : Number(uptimeNum.toFixed(2));
+        const isBreaching = uptime < targetSLA;
+        return {
+          site: s.siteId || s.Location || s.site || 'Site',
+          uptime,
+          slaTarget: targetSLA,
+          isBreaching,
+          color: isBreaching ? (uptime < 80 ? '#ef4444' : '#f59e0b') : '#10b981',
+          devices: s.devices ?? s.deviceCount ?? (s.switches != null ? Number(s.switches) + Number(s.aps || 0) : null),
+        };
+      })
+      .sort((a, b) => a.uptime - b.uptime);
   }, [siteSummary, targetSLA]);
 
-  // Recent Proactive Alerts Table (Top 5 actual incidents)
+  // Recent Proactive Alerts Table
   const recentAlerts = useMemo(() => {
     if (!incidents || incidents.length === 0) return [];
     return incidents.slice(0, 5).map((inc, idx) => ({
@@ -309,7 +430,7 @@ export default function OverviewDashboard({ data, onNavigate, activeClientId }) 
     }));
   }, [incidents]);
 
-  const getSeverityBadge = (severity) => {
+  const getSeverityBadge = (severity: string) => {
     const s = String(severity).toLowerCase();
     if (s.includes('high') || s.includes('crit') || s.includes('p1') || s.includes('breach')) {
       return {
@@ -346,9 +467,7 @@ export default function OverviewDashboard({ data, onNavigate, activeClientId }) 
         boxSizing: 'border-box',
       }}
     >
-      {/* ══════════════════════════════════════════════════════════════
-          EXECUTIVE WORKSPACE HERO BANNER (Item #17)
-          ══════════════════════════════════════════════════════════════ */}
+      {/* EXECUTIVE WORKSPACE HERO BANNER (Item #17) */}
       <div
         className="executive-hero-banner"
         data-testid="executive-workspace-hero"
@@ -438,7 +557,9 @@ export default function OverviewDashboard({ data, onNavigate, activeClientId }) 
             }}
           >
             <ShieldCheck size={16} />
-            <span>SLA: {currentSLA.toFixed(2)}% ({isSlaBelow ? 'Target Missed' : 'Target Met'})</span>
+            <span>
+              SLA: {currentSLA.toFixed(2)}% ({isSlaBelow ? 'Target Missed' : 'Target Met'})
+            </span>
           </div>
 
           <button
@@ -467,9 +588,8 @@ export default function OverviewDashboard({ data, onNavigate, activeClientId }) 
           </button>
         </div>
       </div>
-      {/* ══════════════════════════════════════════════════════════════
-          QOQ COMPARATIVE CONTROLS TOOLBAR (Item #9)
-          ══════════════════════════════════════════════════════════════ */}
+
+      {/* QOQ COMPARATIVE CONTROLS TOOLBAR (Item #9) */}
       <div
         style={{
           display: 'flex',
@@ -512,7 +632,7 @@ export default function OverviewDashboard({ data, onNavigate, activeClientId }) 
               fontWeight: 600,
               color: '#334155',
             }}
-            title={isToggleDisabled ? (qoqDisabledReason || 'QoQ comparison unavailable') : 'Toggle inline QoQ deltas on KPI cards'}
+            title={isToggleDisabled ? qoqDisabledReason || 'QoQ comparison unavailable' : 'Toggle inline QoQ deltas on KPI cards'}
           >
             <input
               type="checkbox"
@@ -567,9 +687,7 @@ export default function OverviewDashboard({ data, onNavigate, activeClientId }) 
         </div>
       </div>
 
-      {/* ══════════════════════════════════════════════════════════════
-          ROW 1: KPI CARDS (5 Columns)
-          ══════════════════════════════════════════════════════════════ */}
+      {/* ROW 1: KPI CARDS (5 Columns) */}
       <div
         className="grid grid-cols-5 gap-6"
         style={{
@@ -611,13 +729,9 @@ export default function OverviewDashboard({ data, onNavigate, activeClientId }) 
             </div>
           </div>
           <div>
-            <div style={{ fontSize: '1.875rem', fontWeight: 700, color: '#0f172a', lineHeight: 1.1 }}>
-              {totalDevices}
-            </div>
+            <div style={{ fontSize: '1.875rem', fontWeight: 700, color: '#0f172a', lineHeight: 1.1 }}>{totalDevices}</div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', marginTop: '0.5rem' }}>
-              <span style={{ color: '#2563eb', fontSize: '0.75rem', fontWeight: 600 }}>
-                Active Fleet
-              </span>
+              <span style={{ color: '#2563eb', fontSize: '0.75rem', fontWeight: 600 }}>Active Fleet</span>
               <span style={{ fontSize: '0.75rem', color: '#94a3b8' }}>managed network</span>
             </div>
           </div>
@@ -657,9 +771,7 @@ export default function OverviewDashboard({ data, onNavigate, activeClientId }) 
           </div>
           <div>
             <div style={{ display: 'flex', alignItems: 'center' }}>
-              <div style={{ fontSize: '1.875rem', fontWeight: 700, color: '#0f172a', lineHeight: 1.1 }}>
-                {healthyDevices}
-              </div>
+              <div style={{ fontSize: '1.875rem', fontWeight: 700, color: '#0f172a', lineHeight: 1.1 }}>{healthyDevices}</div>
               {renderDeltaBadge(qoqComp?.kpis?.healthScore)}
             </div>
             {renderMiniSparkline(qoqComp?.kpis?.healthScore)}
@@ -705,9 +817,7 @@ export default function OverviewDashboard({ data, onNavigate, activeClientId }) 
             </div>
           </div>
           <div>
-            <div style={{ fontSize: '1.875rem', fontWeight: 700, color: '#0f172a', lineHeight: 1.1 }}>
-              {atRiskDevices}
-            </div>
+            <div style={{ fontSize: '1.875rem', fontWeight: 700, color: '#0f172a', lineHeight: 1.1 }}>{atRiskDevices}</div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', marginTop: '0.5rem' }}>
               <span style={{ color: atRiskDevices > 0 ? '#dc2626' : '#16a34a', fontSize: '0.75rem', fontWeight: 600 }}>
                 {totalDevices > 0 ? ((atRiskDevices / totalDevices) * 100).toFixed(1) : '0'}%
@@ -751,16 +861,12 @@ export default function OverviewDashboard({ data, onNavigate, activeClientId }) 
           </div>
           <div>
             <div style={{ display: 'flex', alignItems: 'center' }}>
-              <div style={{ fontSize: '1.875rem', fontWeight: 700, color: '#0f172a', lineHeight: 1.1 }}>
-                {totalIncidents}
-              </div>
+              <div style={{ fontSize: '1.875rem', fontWeight: 700, color: '#0f172a', lineHeight: 1.1 }}>{totalIncidents}</div>
               {renderDeltaBadge(qoqComp?.kpis?.totalIncidents)}
             </div>
             {renderMiniSparkline(qoqComp?.kpis?.totalIncidents)}
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', marginTop: '0.5rem' }}>
-              <span style={{ color: '#64748b', fontSize: '0.75rem', fontWeight: 600 }}>
-                Logged
-              </span>
+              <span style={{ color: '#64748b', fontSize: '0.75rem', fontWeight: 600 }}>Logged</span>
               <span style={{ fontSize: '0.75rem', color: '#94a3b8' }}>in reporting period</span>
             </div>
           </div>
@@ -786,7 +892,13 @@ export default function OverviewDashboard({ data, onNavigate, activeClientId }) 
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
               <button
                 type="button"
-                onClick={() => setLineageTarget({ metricKey: 'executiveSummary.slaCompliance', metricTitle: 'Ticket SLA Compliance', currentValue: `${currentSLA.toFixed(2)}%` })}
+                onClick={() =>
+                  setLineageTarget({
+                    metricKey: 'executiveSummary.slaCompliance',
+                    metricTitle: 'Ticket SLA Compliance',
+                    currentValue: `${currentSLA.toFixed(2)}%`,
+                  })
+                }
                 style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: '0.85rem', color: '#64748b', opacity: 0.75, padding: '2px 4px' }}
                 title="Trace SLA Compliance to spreadsheet cell"
                 aria-label="Trace SLA Compliance to spreadsheet cell"
@@ -807,9 +919,7 @@ export default function OverviewDashboard({ data, onNavigate, activeClientId }) 
           </div>
           <div>
             <div style={{ display: 'flex', alignItems: 'center' }}>
-              <div style={{ fontSize: '1.875rem', fontWeight: 700, color: '#0f172a', lineHeight: 1.1 }}>
-                {currentSLA.toFixed(2)}%
-              </div>
+              <div style={{ fontSize: '1.875rem', fontWeight: 700, color: '#0f172a', lineHeight: 1.1 }}>{currentSLA.toFixed(2)}%</div>
               {renderDeltaBadge(qoqComp?.kpis?.slaCompliance, '%')}
             </div>
             {renderMiniSparkline(qoqComp?.kpis?.slaCompliance)}
@@ -830,15 +940,14 @@ export default function OverviewDashboard({ data, onNavigate, activeClientId }) 
               <span style={{ fontSize: '0.75rem', color: '#94a3b8' }}>Target: {targetSLA.toFixed(2)}%</span>
             </div>
             <div style={{ marginTop: '0.4rem', fontSize: '0.75rem', fontWeight: 600, color: '#475569' }}>
-              Device Uptime SLA: {data?.slaAnalytics?.overallSLAPercent != null ? Number(data.slaAnalytics.overallSLAPercent).toFixed(2) : (targetSLA || 100).toFixed(2)}%
+              Device Uptime SLA:{' '}
+              {data?.slaAnalytics?.overallSLAPercent != null ? Number(data.slaAnalytics.overallSLAPercent).toFixed(2) : (targetSLA || 100).toFixed(2)}%
             </div>
           </div>
         </div>
       </div>
 
-      {/* ══════════════════════════════════════════════════════════════
-          ROW 2: MAIN CHARTS + INSIGHTS (col-span-2 Line Chart + col-span-1 Panel)
-          ══════════════════════════════════════════════════════════════ */}
+      {/* ROW 2: MAIN CHARTS + INSIGHTS */}
       <div
         className="grid grid-cols-3 gap-6"
         style={{
@@ -847,7 +956,7 @@ export default function OverviewDashboard({ data, onNavigate, activeClientId }) 
           gap: '1.5rem',
         }}
       >
-        {/* Left (col-span-2) - Line Chart (Incidents Trend mapped to incidentAnalytics.monthlyTrend) */}
+        {/* Left (col-span-2) - Line Chart */}
         <div
           className="col-span-2 bg-white rounded-xl shadow-sm border border-gray-100 p-6 flex flex-col justify-between"
           style={{
@@ -861,9 +970,7 @@ export default function OverviewDashboard({ data, onNavigate, activeClientId }) 
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
             <div>
-              <h3 style={{ fontSize: '1.1rem', fontWeight: 700, color: '#0f172a', margin: 0 }}>
-                Incidents Trend
-              </h3>
+              <h3 style={{ fontSize: '1.1rem', fontWeight: 700, color: '#0f172a', margin: 0 }}>Incidents Trend</h3>
               <p style={{ fontSize: '0.8rem', color: '#64748b', margin: '0.2rem 0 0 0' }}>
                 Total monthly incident volume across network infrastructure
               </p>
@@ -913,7 +1020,7 @@ export default function OverviewDashboard({ data, onNavigate, activeClientId }) 
           </div>
         </div>
 
-        {/* Right (col-span-1) - Proactive Insights Panel (Mapped to incidents.slice(0, 3)) */}
+        {/* Right (col-span-1) - Proactive Insights Panel */}
         <div
           className="col-span-1 bg-white rounded-xl shadow-sm border border-gray-100 p-6 flex flex-col justify-between"
           style={{
@@ -933,21 +1040,15 @@ export default function OverviewDashboard({ data, onNavigate, activeClientId }) 
               <div style={{ padding: '0.4rem', backgroundColor: '#fef3c7', borderRadius: '0.5rem', color: '#d97706' }}>
                 <Lightbulb size={18} />
               </div>
-              <h3 style={{ fontSize: '1.1rem', fontWeight: 700, color: '#0f172a', margin: 0 }}>
-                Proactive Insights
-              </h3>
+              <h3 style={{ fontSize: '1.1rem', fontWeight: 700, color: '#0f172a', margin: 0 }}>Proactive Insights</h3>
             </div>
             {onNavigate && (
-              <span
-                onClick={() => onNavigate('incidents')}
-                style={{ fontSize: '0.75rem', fontWeight: 600, color: '#2563eb', cursor: 'pointer' }}
-              >
+              <span onClick={() => onNavigate('incidents')} style={{ fontSize: '0.75rem', fontWeight: 600, color: '#2563eb', cursor: 'pointer' }}>
                 View All
               </span>
             )}
           </div>
 
-          {/* Actual incident alerts list */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
             {recentInsights.length > 0 ? (
               recentInsights.map((item, idx) => {
@@ -959,7 +1060,17 @@ export default function OverviewDashboard({ data, onNavigate, activeClientId }) 
                     style={{ backgroundColor: '#f8fafc', borderRadius: '0.5rem', padding: '0.75rem', border: '1px solid #f1f5f9' }}
                   >
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '0.2rem' }}>
-                      <span style={{ fontSize: '0.85rem', fontWeight: 600, color: '#0f172a', maxWidth: '180px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                      <span
+                        style={{
+                          fontSize: '0.85rem',
+                          fontWeight: 600,
+                          color: '#0f172a',
+                          maxWidth: '180px',
+                          whiteSpace: 'nowrap',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                        }}
+                      >
                         {item.title}
                       </span>
                       <span
@@ -982,17 +1093,13 @@ export default function OverviewDashboard({ data, onNavigate, activeClientId }) 
                 );
               })
             ) : (
-              <div style={{ padding: '2rem 1rem', textAlign: 'center', color: '#64748b', fontSize: '0.875rem' }}>
-                No active insights.
-              </div>
+              <div style={{ padding: '2rem 1rem', textAlign: 'center', color: '#64748b', fontSize: '0.875rem' }}>No active insights.</div>
             )}
           </div>
         </div>
       </div>
 
-      {/* ══════════════════════════════════════════════════════════════
-          ROW 3: BOTTOM CHARTS (3 Columns)
-          ══════════════════════════════════════════════════════════════ */}
+      {/* ROW 3: BOTTOM CHARTS */}
       <div
         className="grid grid-cols-3 gap-6"
         style={{
@@ -1014,28 +1121,16 @@ export default function OverviewDashboard({ data, onNavigate, activeClientId }) 
           }}
         >
           <div>
-            <h4 style={{ fontSize: '1rem', fontWeight: 700, color: '#0f172a', margin: 0 }}>
-              Incidents by Category
-            </h4>
-            <p style={{ fontSize: '0.75rem', color: '#64748b', margin: '0.2rem 0 0.75rem 0' }}>
-              Primary RCA classification drivers
-            </p>
+            <h4 style={{ fontSize: '1rem', fontWeight: 700, color: '#0f172a', margin: 0 }}>Incidents by Category</h4>
+            <p style={{ fontSize: '0.75rem', color: '#64748b', margin: '0.2rem 0 0.75rem 0' }}>Primary RCA classification drivers</p>
           </div>
 
           <div style={{ width: '100%', height: 160 }}>
             {rcaData.length > 0 ? (
               <ResponsiveContainer width="100%" height="100%">
                 <PieChart>
-                  <Pie
-                    data={rcaData}
-                    cx="50%"
-                    cy="50%"
-                    innerRadius={48}
-                    outerRadius={70}
-                    paddingAngle={3}
-                    dataKey="value"
-                  >
-                    {rcaData.map((entry, index) => (
+                  <Pie data={rcaData} cx="50%" cy="50%" innerRadius={48} outerRadius={70} paddingAngle={3} dataKey="value">
+                    {rcaData.map((_, index) => (
                       <Cell key={`cell-${index}`} fill={PIE_COLORS[index % PIE_COLORS.length]} />
                     ))}
                   </Pie>
@@ -1061,7 +1156,9 @@ export default function OverviewDashboard({ data, onNavigate, activeClientId }) 
             {rcaData.slice(0, 4).map((entry, idx) => (
               <div key={idx} style={{ display: 'flex', alignItems: 'center', gap: '0.3rem', fontSize: '0.7rem', color: '#475569' }}>
                 <span style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: PIE_COLORS[idx % PIE_COLORS.length] }} />
-                <span>{entry.name} ({entry.value})</span>
+                <span>
+                  {entry.name} ({entry.value})
+                </span>
               </div>
             ))}
           </div>
@@ -1080,12 +1177,8 @@ export default function OverviewDashboard({ data, onNavigate, activeClientId }) 
           }}
         >
           <div>
-            <h4 style={{ fontSize: '1rem', fontWeight: 700, color: '#0f172a', margin: 0 }}>
-              SLA Performance
-            </h4>
-            <p style={{ fontSize: '0.75rem', color: '#64748b', margin: '0.2rem 0 0.75rem 0' }}>
-              Service level agreement threshold compliance
-            </p>
+            <h4 style={{ fontSize: '1rem', fontWeight: 700, color: '#0f172a', margin: 0 }}>SLA Performance</h4>
+            <p style={{ fontSize: '0.75rem', color: '#64748b', margin: '0.2rem 0 0.75rem 0' }}>Service level agreement threshold compliance</p>
           </div>
 
           <div style={{ position: 'relative', width: '100%', height: 160 }}>
@@ -1124,20 +1217,14 @@ export default function OverviewDashboard({ data, onNavigate, activeClientId }) 
                 pointerEvents: 'none',
               }}
             >
-              <span style={{ fontSize: '1.15rem', fontWeight: 700, color: '#0f172a' }}>
-                {currentSLA.toFixed(2)}%
-              </span>
-              <span style={{ fontSize: '0.7rem', color: slaDiffColor, fontWeight: 600 }}>
-                {isSlaBelow ? 'Below Target' : 'Compliant'}
-              </span>
+              <span style={{ fontSize: '1.15rem', fontWeight: 700, color: '#0f172a' }}>{currentSLA.toFixed(2)}%</span>
+              <span style={{ fontSize: '0.7rem', color: slaDiffColor, fontWeight: 600 }}>{isSlaBelow ? 'Below Target' : 'Compliant'}</span>
             </div>
           </div>
 
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderTop: '1px solid #f1f5f9', paddingTop: '0.65rem' }}>
             <span style={{ fontSize: '0.75rem', color: '#64748b' }}>Target SLA: {targetSLA.toFixed(2)}%</span>
-            <span style={{ fontSize: '0.75rem', fontWeight: 600, color: slaDiffColor }}>
-              {slaDiffText}
-            </span>
+            <span style={{ fontSize: '0.75rem', fontWeight: 600, color: slaDiffColor }}>{slaDiffText}</span>
           </div>
         </div>
 
@@ -1154,12 +1241,8 @@ export default function OverviewDashboard({ data, onNavigate, activeClientId }) 
           }}
         >
           <div>
-            <h4 style={{ fontSize: '1rem', fontWeight: 700, color: '#0f172a', margin: 0 }}>
-              Device Health
-            </h4>
-            <p style={{ fontSize: '0.75rem', color: '#64748b', margin: '0.2rem 0 0.75rem 0' }}>
-              Fleet availability & stability index
-            </p>
+            <h4 style={{ fontSize: '1rem', fontWeight: 700, color: '#0f172a', margin: 0 }}>Device Health</h4>
+            <p style={{ fontSize: '0.75rem', color: '#64748b', margin: '0.2rem 0 0.75rem 0' }}>Fleet availability &amp; stability index</p>
           </div>
 
           <div style={{ position: 'relative', width: '100%', height: 160 }}>
@@ -1198,12 +1281,8 @@ export default function OverviewDashboard({ data, onNavigate, activeClientId }) 
                 pointerEvents: 'none',
               }}
             >
-              <span style={{ fontSize: '1.15rem', fontWeight: 700, color: '#0f172a' }}>
-                {healthScore}%
-              </span>
-              <span style={{ fontSize: '0.7rem', color: '#3b82f6', fontWeight: 600 }}>
-                Healthy
-              </span>
+              <span style={{ fontSize: '1.15rem', fontWeight: 700, color: '#0f172a' }}>{healthScore}%</span>
+              <span style={{ fontSize: '0.7rem', color: '#3b82f6', fontWeight: 600 }}>Healthy</span>
             </div>
           </div>
 
@@ -1220,9 +1299,7 @@ export default function OverviewDashboard({ data, onNavigate, activeClientId }) 
         </div>
       </div>
 
-      {/* ══════════════════════════════════════════════════════════════
-          SITE SLA PERFORMANCE & BREACH DISTRIBUTION (Item #18)
-          ══════════════════════════════════════════════════════════════ */}
+      {/* SITE SLA PERFORMANCE & BREACH DISTRIBUTION (Item #18) */}
       {siteSlaChartData.length > 0 && (
         <div
           className="bg-white rounded-xl shadow-sm border border-gray-100 p-6 flex flex-col justify-between"
@@ -1247,11 +1324,11 @@ export default function OverviewDashboard({ data, onNavigate, activeClientId }) 
             <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center', fontSize: '0.75rem', fontWeight: 600 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', color: '#16a34a' }}>
                 <span style={{ width: '10px', height: '10px', borderRadius: '50%', backgroundColor: '#10b981' }} />
-                <span>Compliant ({siteSlaChartData.filter(s => !s.isBreaching).length})</span>
+                <span>Compliant ({siteSlaChartData.filter((s) => !s.isBreaching).length})</span>
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', color: '#dc2626' }}>
                 <span style={{ width: '10px', height: '10px', borderRadius: '50%', backgroundColor: '#ef4444' }} />
-                <span>Breached ({siteSlaChartData.filter(s => s.isBreaching).length})</span>
+                <span>Breached ({siteSlaChartData.filter((s) => s.isBreaching).length})</span>
               </div>
             </div>
           </div>
@@ -1260,15 +1337,7 @@ export default function OverviewDashboard({ data, onNavigate, activeClientId }) 
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={siteSlaChartData} margin={{ top: 20, right: 20, left: -10, bottom: 40 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" vertical={false} />
-                <XAxis
-                  dataKey="site"
-                  stroke="#94a3b8"
-                  fontSize={11}
-                  interval={0}
-                  angle={-30}
-                  textAnchor="end"
-                  tickLine={false}
-                />
+                <XAxis dataKey="site" stroke="#94a3b8" fontSize={11} interval={0} angle={-30} textAnchor="end" tickLine={false} />
                 <YAxis
                   stroke="#94a3b8"
                   fontSize={11}
@@ -1306,16 +1375,15 @@ export default function OverviewDashboard({ data, onNavigate, activeClientId }) 
         </div>
       )}
 
-      {/* ══════════════════════════════════════════════════════════════
-          TEMPORAL ANOMALIES & IMPACT-WEIGHTED RCA CARDS (Item #20)
-          ══════════════════════════════════════════════════════════════ */}
+      {/* TEMPORAL ANOMALIES & IMPACT-WEIGHTED RCA CARDS (Item #20) */}
       {(() => {
         const activeAnomalies = liveAnomaliesData?.anomalies || data?.anomalies || [];
-        const anomalySummary = liveAnomaliesData?.summary || data?.anomalySummary || {
-          total: activeAnomalies.length,
-          critical: activeAnomalies.filter((a) => a.severity === 'CRITICAL').length,
-          high: activeAnomalies.filter((a) => a.severity === 'HIGH').length,
-        };
+        const anomalySummary = liveAnomaliesData?.summary ||
+          data?.anomalySummary || {
+            total: activeAnomalies.length,
+            critical: activeAnomalies.filter((a) => a.severity === 'CRITICAL').length,
+            high: activeAnomalies.filter((a) => a.severity === 'HIGH').length,
+          };
         const impactWeighted = Array.isArray(data?.rcaAnalytics?.impactWeighted) ? data.rcaAnalytics.impactWeighted : [];
         const byDeviceClass = data?.rcaAnalytics?.byDeviceClass || null;
 
@@ -1354,11 +1422,11 @@ export default function OverviewDashboard({ data, onNavigate, activeClientId }) 
                     Operational Anomaly Intelligence ({anomalySummary.total})
                   </h3>
                   <p style={{ fontSize: '0.78rem', color: '#64748b', margin: '0.2rem 0 0' }}>
-                    Flapping, correlated AP drops, extended holds & statistical outliers
+                    Flapping, correlated AP drops, extended holds &amp; statistical outliers
                   </p>
                 </div>
                 <div style={{ display: 'flex', gap: '0.35rem' }}>
-                  {['ALL', 'CRITICAL', 'HIGH'].map((sev) => (
+                  {(['ALL', 'CRITICAL', 'HIGH'] as const).map((sev) => (
                     <button
                       key={sev}
                       type="button"
@@ -1411,9 +1479,7 @@ export default function OverviewDashboard({ data, onNavigate, activeClientId }) 
                         </div>
                         <div style={{ fontSize: '0.82rem', color: '#0f172a', fontWeight: 500 }}>{anom.message}</div>
                         {anom.recommendation && (
-                          <div style={{ fontSize: '0.74rem', color: '#64748b', marginTop: '0.2rem' }}>
-                            Action: {anom.recommendation}
-                          </div>
+                          <div style={{ fontSize: '0.74rem', color: '#64748b', marginTop: '0.2rem' }}>Action: {anom.recommendation}</div>
                         )}
                       </div>
                     );
@@ -1436,11 +1502,9 @@ export default function OverviewDashboard({ data, onNavigate, activeClientId }) 
               }}
             >
               <div>
-                <h3 style={{ fontSize: '1.05rem', fontWeight: 700, color: '#0f172a', margin: 0 }}>
-                  Impact-Weighted RCA Drivers
-                </h3>
+                <h3 style={{ fontSize: '1.05rem', fontWeight: 700, color: '#0f172a', margin: 0 }}>Impact-Weighted RCA Drivers</h3>
                 <p style={{ fontSize: '0.78rem', color: '#64748b', margin: '0.2rem 0 0' }}>
-                  Root causes ranked by cumulative downtime minutes across switches & APs
+                  Root causes ranked by cumulative downtime minutes across switches &amp; APs
                 </p>
               </div>
 
@@ -1499,9 +1563,7 @@ export default function OverviewDashboard({ data, onNavigate, activeClientId }) 
         );
       })()}
 
-      {/* ══════════════════════════════════════════════════════════════
-          ROW 4: TABLES & LISTS (col-span-2 Alerts Table + col-span-1 Performance)
-          ══════════════════════════════════════════════════════════════ */}
+      {/* ROW 4: TABLES & LISTS */}
       <div
         className="grid grid-cols-3 gap-6"
         style={{
@@ -1524,9 +1586,7 @@ export default function OverviewDashboard({ data, onNavigate, activeClientId }) 
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
             <div>
-              <h3 style={{ fontSize: '1.1rem', fontWeight: 700, color: '#0f172a', margin: 0 }}>
-                Recent Proactive Alerts
-              </h3>
+              <h3 style={{ fontSize: '1.1rem', fontWeight: 700, color: '#0f172a', margin: 0 }}>Recent Proactive Alerts</h3>
               <p style={{ fontSize: '0.8rem', color: '#64748b', margin: '0.2rem 0 0 0' }}>
                 Automated telemetry notifications requiring review or ongoing resolution
               </p>
@@ -1570,23 +1630,20 @@ export default function OverviewDashboard({ data, onNavigate, activeClientId }) 
                   recentAlerts.map((row, idx) => {
                     const badge = getSeverityBadge(row.severity);
                     return (
-                      <tr
-                        key={idx}
-                        style={{
-                          borderBottom: '1px solid #f1f5f9',
-                          transition: 'background-color 0.1s ease',
-                        }}
-                      >
-                        <td style={{ padding: '0.75rem 0.5rem', color: '#64748b', fontSize: '0.8rem' }}>
-                          {row.time}
-                        </td>
-                        <td style={{ padding: '0.75rem 0.5rem', fontWeight: 600, color: '#0f172a' }}>
-                          {row.device}
-                        </td>
-                        <td style={{ padding: '0.75rem 0.5rem', color: '#475569' }}>
-                          {row.location}
-                        </td>
-                        <td style={{ padding: '0.75rem 0.5rem', color: '#334155', maxWidth: '240px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                      <tr key={idx} style={{ borderBottom: '1px solid #f1f5f9', transition: 'background-color 0.1s ease' }}>
+                        <td style={{ padding: '0.75rem 0.5rem', color: '#64748b', fontSize: '0.8rem' }}>{row.time}</td>
+                        <td style={{ padding: '0.75rem 0.5rem', fontWeight: 600, color: '#0f172a' }}>{row.device}</td>
+                        <td style={{ padding: '0.75rem 0.5rem', color: '#475569' }}>{row.location}</td>
+                        <td
+                          style={{
+                            padding: '0.75rem 0.5rem',
+                            color: '#334155',
+                            maxWidth: '240px',
+                            whiteSpace: 'nowrap',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                          }}
+                        >
                           {row.issue}
                         </td>
                         <td style={{ padding: '0.75rem 0.5rem' }}>
@@ -1610,8 +1667,18 @@ export default function OverviewDashboard({ data, onNavigate, activeClientId }) 
                               borderRadius: '9999px',
                               fontSize: '0.725rem',
                               fontWeight: 600,
-                              backgroundColor: String(row.status).toLowerCase().includes('res') || String(row.status).toLowerCase().includes('clos') || String(row.status).toLowerCase().includes('met') ? '#dcfce7' : '#e0f2fe',
-                              color: String(row.status).toLowerCase().includes('res') || String(row.status).toLowerCase().includes('clos') || String(row.status).toLowerCase().includes('met') ? '#15803d' : '#0369a1',
+                              backgroundColor:
+                                String(row.status).toLowerCase().includes('res') ||
+                                String(row.status).toLowerCase().includes('clos') ||
+                                String(row.status).toLowerCase().includes('met')
+                                  ? '#dcfce7'
+                                  : '#e0f2fe',
+                              color:
+                                String(row.status).toLowerCase().includes('res') ||
+                                String(row.status).toLowerCase().includes('clos') ||
+                                String(row.status).toLowerCase().includes('met')
+                                  ? '#15803d'
+                                  : '#0369a1',
                             }}
                           >
                             {row.status}
@@ -1639,7 +1706,7 @@ export default function OverviewDashboard({ data, onNavigate, activeClientId }) 
                   })
                 ) : (
                   <tr>
-                    <td colSpan="7" style={{ textAlign: 'center', padding: '2rem', color: '#64748b' }}>
+                    <td colSpan={7} style={{ textAlign: 'center', padding: '2rem', color: '#64748b' }}>
                       No recent incidents recorded for this period.
                     </td>
                   </tr>
@@ -1649,7 +1716,7 @@ export default function OverviewDashboard({ data, onNavigate, activeClientId }) 
           </div>
         </div>
 
-        {/* Right (col-span-1) - Network Performance: Top 5 Sites by SLA from data.siteSummary */}
+        {/* Right (col-span-1) - Network Performance: Top 5 Sites by SLA */}
         <div
           className="col-span-1 bg-white rounded-xl shadow-sm border border-gray-100 p-6 flex flex-col justify-between"
           style={{
@@ -1666,14 +1733,10 @@ export default function OverviewDashboard({ data, onNavigate, activeClientId }) 
         >
           <div>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.2rem' }}>
-              <h3 style={{ fontSize: '1.1rem', fontWeight: 700, color: '#0f172a', margin: 0 }}>
-                Top 5 Sites by SLA
-              </h3>
+              <h3 style={{ fontSize: '1.1rem', fontWeight: 700, color: '#0f172a', margin: 0 }}>Top 5 Sites by SLA</h3>
               <span style={{ fontSize: '0.75rem', color: '#16a34a', fontWeight: 600 }}>High Availability</span>
             </div>
-            <p style={{ fontSize: '0.8rem', color: '#64748b', margin: '0 0 1.25rem 0' }}>
-              Locations with highest network uptime
-            </p>
+            <p style={{ fontSize: '0.8rem', color: '#64748b', margin: '0 0 1.25rem 0' }}>Locations with highest network uptime</p>
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
               {topSites.length > 0 ? (
@@ -1683,7 +1746,6 @@ export default function OverviewDashboard({ data, onNavigate, activeClientId }) 
                       <span style={{ fontWeight: 600, color: '#0f172a' }}>{site.name}</span>
                       <span style={{ fontWeight: 700, color: '#16a34a' }}>{site.sla}%</span>
                     </div>
-                    {/* Green Progress Bar */}
                     <div style={{ width: '100%', height: '6px', backgroundColor: '#f1f5f9', borderRadius: '9999px', overflow: 'hidden' }}>
                       <div
                         style={{
@@ -1697,9 +1759,7 @@ export default function OverviewDashboard({ data, onNavigate, activeClientId }) 
                   </div>
                 ))
               ) : (
-                <div style={{ padding: '1rem', textAlign: 'center', color: '#64748b', fontSize: '0.85rem' }}>
-                  No site SLA data available.
-                </div>
+                <div style={{ padding: '1rem', textAlign: 'center', color: '#64748b', fontSize: '0.85rem' }}>No site SLA data available.</div>
               )}
             </div>
           </div>
@@ -1738,15 +1798,15 @@ export default function OverviewDashboard({ data, onNavigate, activeClientId }) 
       <QoQCompareModal
         isOpen={isQoQModalOpen}
         onClose={() => setIsQoQModalOpen(false)}
-        comparison={qoqComp}
-        qoqData={qoqComp}
+        comparison={qoqComp as QoQComparisonData | null | undefined}
+        qoqData={qoqComp as QoQComparisonData | null | undefined}
       />
 
       {/* Data Health & Invariant Telemetry Modal (Item #12) */}
       <DataHealthModal
         isOpen={isDataHealthOpen}
         onClose={() => setIsDataHealthOpen(false)}
-        qbrData={data}
+        qbrData={data as unknown as QbrData | null | undefined}
         activeJobId={data?.jobId || data?.id}
       />
     </div>

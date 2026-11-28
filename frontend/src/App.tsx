@@ -1,61 +1,208 @@
-// frontend/src/App.jsx — Executive Report Dashboard
-import React, { useState, useEffect, useMemo, useRef, Component } from 'react';
+// frontend/src/App.tsx — Executive Report Dashboard
+import React, { useState, useEffect, useMemo, useRef, Component, type ErrorInfo, type ReactNode } from 'react';
 import { AuthProvider, useAuth } from './context/AuthContext';
-import Navbar from './components/Navbar';
 import Sidebar from './components/Sidebar';
 import Topbar from './components/Topbar';
-import OverviewDashboard from './components/OverviewDashboard';
-import OverviewPage from './components/OverviewPage';
+import OverviewDashboard, { type OverviewDashboardProps } from './components/OverviewDashboard';
 import TicketsDetailPage from './components/TicketsDetailPage';
 import LoginModal from './components/LoginModal';
 import FileUploader from './components/FileUploader';
 import ReportHistory from './components/ReportHistory';
 import ClientManager from './components/ClientManager';
-import ExcelAnalyzer from './components/ExcelAnalyzer';
 import VulnerabilitiesPage from './components/VulnerabilitiesPage';
 import InventorySyncPage from './components/InventorySyncPage';
 import AuditLogsPanel from './components/AuditLogsPanel';
 import ConnectorsPanel from './components/ConnectorsPanel';
-
 import KpiCard from './components/KpiCard';
 import EnterpriseInsightCard from './components/EnterpriseInsightCard';
 import DashboardSkeleton from './components/DashboardSkeleton';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion } from 'framer-motion';
 import Chart from './components/Chart';
-import DataTable from './components/DataTable';
+import DataTable, { type DataTableRow } from './components/DataTable';
 import SiteSummaryTable from './components/SiteSummaryTable';
-import SiteInspector from './components/SiteInspector';
+import SiteInspector, { type SiteInspectorProps } from './components/SiteInspector';
 import TrendChart from './components/TrendChart';
 import { API_BASE_URL, apiFetch } from './config/api';
-import defaultDashboardData from './data/defaultDashboardData.json';
-// FINDING-025 FIX: Import shared utilities instead of duplicating them inline.
-import { normalizeLoc, isGenericLocation } from './utils/siteUtils';
+import { isGenericLocation } from './utils/siteUtils';
 import { filterDashboardBySite } from './utils/filterDashboardBySite';
-import { generateAISummary } from './utils/aiSummaryGenerator';
 import { AIChatbot } from './components/AIChatbot';
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
 import ReportsView from './components/ReportsView';
 import { isTabHiddenForClient } from './utils/reportHelpers';
+import type { QbrData, ExecutiveSummary, SiteSummaryRow, RcaAnalytics, RcaBreakdownRow } from '../../shared/types/qbr';
 
+type TicketsSubTab = 'engineer' | 'site' | 'reasons' | 'raw';
+
+interface SlaDetailRow {
+  display_reference?: { type: string; value: string };
+  IncidentID?: string;
+  Device?: string;
+  SerialNo?: string;
+  Location?: string;
+  resolution_time_hours?: number | string | null;
+  sla_target_hours?: number;
+  sla_status?: string;
+  RCA?: string;
+}
+
+interface SlaSummaryBlock {
+  total: number;
+  met: number;
+  breached: number;
+  unknown: number;
+  percentMet: string;
+}
+
+interface SwitchAnalyticsSection {
+  totalSwitches?: number;
+  coreSwitches?: number;
+  nonCoreSwitches?: number;
+  coreUptime?: string | number;
+  nonCoreUptime?: string | number;
+  switchIncidents?: number;
+  totalSwitchIncidents?: number;
+  slaSummary?: SlaSummaryBlock;
+  incidentSLADetails?: SlaDetailRow[];
+  rcaBreakdown?: DataTableRow[];
+  expandedRackwiseUptime?: Array<{
+    site?: string;
+    rack?: string;
+    rackIndex?: number | string;
+    serialNumber?: string;
+    switchCount?: number;
+    monthlyUptime?: string | number;
+    operatingStatus?: string;
+    [key: string]: unknown;
+  }>;
+}
+
+interface ApAnalyticsSection {
+  totalAPs?: number;
+  apIncidents?: number;
+  totalAPIncidentRows?: number;
+  uniqueAPsWithIncidents?: number;
+  slaSummary?: SlaSummaryBlock;
+  incidentSLADetails?: SlaDetailRow[];
+  rcaBreakdown?: DataTableRow[];
+  top10APOutages?: DataTableRow[];
+}
+
+interface IncidentAnalyticsSection {
+  totalIncidents?: number;
+  criticalIncidents?: number;
+  majorIncidents?: number;
+  minorIncidents?: number;
+  monthlyTrend?: Array<{ month: string; count: number }>;
+  dataWarning?: string;
+  siteWiseIncidents?: DataTableRow[];
+}
+
+interface SlaAnalyticsSection {
+  slaTarget?: number;
+  overallSLAPercent?: string | number;
+  compliantDevices?: number;
+  breachingDevices?: number;
+  monthlySLATrend?: Array<{ month: string; slaPercent: string }>;
+  deviceSLA?: DataTableRow[];
+}
+
+interface DashboardDeviceRow extends DataTableRow {
+  DeviceID?: string;
+  DeviceType?: string;
+  SiteID?: string;
+  Location?: string;
+  Rack?: string;
+  CoreNonCore?: string;
+  __isStock?: boolean;
+  __isClientSideOnly?: boolean;
+  __slaBreach?: boolean;
+  __combinedSLASlot?: string;
+  __effectiveUptime?: number;
+}
+
+interface DashboardIncidentRow extends DataTableRow {
+  RCA?: string;
+  Category?: string;
+  category?: string;
+  SubCategory?: string;
+  sub_category?: string;
+  subCategory?: string;
+  Description?: string;
+  description?: string;
+  DeviceType?: string;
+  device_type?: string;
+  IsChangeRequest?: boolean;
+  sla_status?: string;
+  Location?: string;
+  TicketNumber?: string;
+  IncidentNumber?: string;
+  IncidentID?: string;
+  display_reference?: { type: string; value: string } | string;
+}
+
+interface DashboardPayload
+  extends Omit<
+    QbrData,
+    | 'rcaAnalytics'
+    | 'switchAnalytics'
+    | 'apAnalytics'
+    | 'incidentAnalytics'
+    | 'slaAnalytics'
+    | 'devices'
+    | 'incidents'
+    | 'otherActivities'
+  > {
+  status?: string;
+  error?: string;
+  validationWarnings?: string[];
+  executiveSummary?: ExecutiveSummary & {
+    reportingPeriod?: string;
+    uniqueAPsWithIncidents?: number;
+    primaryRca?: string;
+    primaryRcaForAPs?: string;
+    incidentFreePercent?: number | string;
+  };
+  siteSummary?: Array<SiteSummaryRow & { uniqueAPsWithIncidents?: number; [key: string]: unknown }>;
+  devices?: DashboardDeviceRow[];
+  incidents?: DashboardIncidentRow[];
+  incidentDetails?: DashboardIncidentRow[];
+  otherActivities?: DashboardIncidentRow[];
+  switchAnalytics?: SwitchAnalyticsSection & Record<string, unknown>;
+  apAnalytics?: ApAnalyticsSection & Record<string, unknown>;
+  incidentAnalytics?: IncidentAnalyticsSection & Record<string, unknown>;
+  slaAnalytics?: SlaAnalyticsSection & Record<string, unknown>;
+  rcaAnalytics?: Omit<RcaAnalytics, 'standardBreakdown' | 'rawBreakdown'> & {
+    standardBreakdown?: Array<DataTableRow & { category?: string; rca?: string; count: number; percentage: string }>;
+    rawBreakdown?: Array<DataTableRow & RcaBreakdownRow>;
+    [key: string]: unknown;
+  };
+}
+
+interface ErrorBoundaryState {
+  hasError: boolean;
+  error: Error | null;
+}
 
 /**
  * ErrorBoundary — catches React render errors and shows a clean executive error card.
  * Prevents the entire dashboard from white-screening on a single section's render crash.
  */
-class ErrorBoundary extends Component {
-  constructor(props) {
+class ErrorBoundary extends Component<{ children: ReactNode }, ErrorBoundaryState> {
+  constructor(props: { children: ReactNode }) {
     super(props);
     this.state = { hasError: false, error: null };
   }
-  static getDerivedStateFromError(error) {
+
+  static getDerivedStateFromError(error: Error): ErrorBoundaryState {
     return { hasError: true, error };
   }
-  componentDidCatch(err, info) {
-    // Only log in development — suppressed in production builds
-    if (process.env.NODE_ENV !== 'production') {
+
+  componentDidCatch(err: Error, info: ErrorInfo) {
+    if (import.meta.env.DEV) {
       console.error('[Dashboard Error]', err, info);
     }
   }
+
   render() {
     if (this.state.hasError) {
       return (
@@ -77,31 +224,25 @@ class ErrorBoundary extends Component {
   }
 }
 
-// FINDING-025: normalizeLoc and isGenericLocation imported from ./utils/siteUtils above.
-// Local duplicates removed.
-
 function MainPortal() {
   const { user, activeClient, activeLocation, setActiveLocation } = useAuth();
-  const [tab, setTab] = useState('overview'); // Land directly on Overview view
-  const [dashTab, setDashTab] = useState('executive');
-  const [selectedSite, setSelectedSite] = useState('ALL');
-  const [isLoginOpen, setIsLoginOpen] = useState(false);
-  const [showAiAuditModal, setShowAiAuditModal] = useState(false);
+  const [tab, setTab] = useState<string>('overview');
+  const [dashTab, setDashTab] = useState<string>('executive');
+  const [selectedSite, setSelectedSite] = useState<string>('ALL');
+  const [isLoginOpen, setIsLoginOpen] = useState<boolean>(false);
+  const [showAiAuditModal, setShowAiAuditModal] = useState<boolean>(false);
 
-  const [jobId, setJobId] = useState('latest');
+  const [jobId, setJobId] = useState<string | null>('latest');
   console.log('APP RENDER:', activeClient?.id, 'JOB ID:', jobId);
-  const [status, setStatus] = useState('idle');
-  const [isLoading, setIsLoading] = useState(false);
-  // Always start with null — never show stale bundled defaultDashboardData.
-  // Data is always loaded fresh from the backend API based on the active jobId and activeClient.
-  const [dashboardData, setDashboardData] = useState(null);
-  const [apiError, setApiError] = useState(null);
-  const [ticketsSubTab, setTicketsSubTab] = useState('engineer');
+  const [status, setStatus] = useState<string>('idle');
+  const [isLoading, setIsLoading] = useState<boolean>(false);
+  const [dashboardData, setDashboardData] = useState<DashboardPayload | null>(null);
+  const [apiError, setApiError] = useState<string | null>(null);
+  const [ticketsSubTab, setTicketsSubTab] = useState<TicketsSubTab>('engineer');
 
-  // Request sequencing guard to eliminate customer race conditions (Defect D5)
-  const requestSeqRef = useRef(0);
+  const requestSeqRef = useRef<number>(0);
 
-  // Invalidate previous customer data immediately when active client changes (TASK 1b)
+  // Invalidate previous customer data immediately when active client changes
   useEffect(() => {
     setDashboardData(null);
     setStatus('loading');
@@ -127,22 +268,22 @@ function MainPortal() {
 
   useKeyboardShortcuts({
     onSelectTab: (target) => {
-      setTicketsSubTab(target);
+      setTicketsSubTab(target as TicketsSubTab);
       setTab('tickets');
     },
     onFocusSearch: () => {
-      const searchEl = document.querySelector('input[type="text"], input[type="search"]');
+      const searchEl = document.querySelector<HTMLInputElement>('input[type="text"], input[type="search"]');
       if (searchEl) searchEl.focus();
     },
     onCloseModal: () => {
       setIsLoginOpen(false);
-    }
+    },
   });
 
   // Fetch & poll for dashboard data scoped to active client
   useEffect(() => {
     let isSubscribed = true;
-    let pollInterval = null;
+    let pollInterval: ReturnType<typeof setInterval> | null = null;
     const currentSeq = ++requestSeqRef.current;
     const targetClientId = activeClient?.id;
     const abortController = new AbortController();
@@ -152,12 +293,15 @@ function MainPortal() {
       return;
     }
 
-    const fetchDashboard = async () => {
+    const fetchDashboard = async (): Promise<boolean> => {
       setIsLoading(true);
       try {
-        const siteParam = (activeLocation && activeLocation !== 'All Locations' && activeLocation !== 'ALL')
-          ? activeLocation
-          : (selectedSite && selectedSite !== 'ALL' ? selectedSite : 'ALL');
+        const siteParam =
+          activeLocation && activeLocation !== 'All Locations' && activeLocation !== 'ALL'
+            ? activeLocation
+            : selectedSite && selectedSite !== 'ALL'
+              ? selectedSite
+              : 'ALL';
 
         const query = new URLSearchParams({
           clientId: targetClientId,
@@ -170,11 +314,9 @@ function MainPortal() {
         const res = await apiFetch(fetchUrl, {
           signal: abortController.signal,
         });
-        // If a newer request has started or component unmounted, drop this response
         if (currentSeq !== requestSeqRef.current || !isSubscribed) return false;
 
         if (res.status === 202) {
-          // Still processing — keep polling
           setStatus('processing');
           return false;
         }
@@ -183,7 +325,7 @@ function MainPortal() {
           setStatus('error');
           return false;
         }
-        const json = await res.json();
+        const json = (await res.json()) as DashboardPayload;
         console.log('API RESPONSE:', json.executiveSummary?.customerName);
         if (currentSeq !== requestSeqRef.current || !isSubscribed) return false;
 
@@ -191,7 +333,7 @@ function MainPortal() {
           if (json.status === 'empty') {
             setDashboardData(null);
             setStatus('empty');
-            return true; // No dataset yet for this customer; stop polling
+            return true;
           }
           if (json.status === 'failed' || json.status === 'error') {
             setStatus('failed');
@@ -209,11 +351,13 @@ function MainPortal() {
         setDashboardData(json);
         setStatus('completed');
         setApiError(null);
-        // Clear poll once we have completed data
-        if (pollInterval) { clearInterval(pollInterval); pollInterval = null; }
+        if (pollInterval) {
+          clearInterval(pollInterval);
+          pollInterval = null;
+        }
         return true;
       } catch (e) {
-        if (e.name === 'AbortError') return false;
+        if (e instanceof Error && e.name === 'AbortError') return false;
         if (currentSeq === requestSeqRef.current && isSubscribed) {
           setApiError('Network error connecting to backend API.');
         }
@@ -229,7 +373,10 @@ function MainPortal() {
       if (!done && isSubscribed && currentSeq === requestSeqRef.current) {
         pollInterval = setInterval(() => {
           fetchDashboard().then((complete) => {
-            if (complete && pollInterval) { clearInterval(pollInterval); pollInterval = null; }
+            if (complete && pollInterval) {
+              clearInterval(pollInterval);
+              pollInterval = null;
+            }
           });
         }, 2500);
       }
@@ -242,7 +389,7 @@ function MainPortal() {
     };
   }, [activeClient?.id, jobId, selectedSite, activeLocation]);
 
-  const handleDownload = async (e, exportType) => {
+  const handleDownload = async (e: React.MouseEvent<HTMLAnchorElement>, exportType: string) => {
     e.preventDefault();
     const targetClientId = activeClient?.id || dashboardData?.clientId;
     if (!targetClientId) {
@@ -255,18 +402,20 @@ function MainPortal() {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
         },
         body: JSON.stringify({
           clientId: targetClientId,
           jobId: jobId || 'latest',
-          exportType
-        })
+          exportType,
+        }),
       });
       if (res.ok) {
-        const ticketData = await res.json();
+        const ticketData = (await res.json()) as { downloadTicket?: string };
         if (ticketData.downloadTicket) {
-          const downloadUrl = `${API_BASE_URL}/api/v1/${exportType}/${jobId || 'latest'}?clientId=${encodeURIComponent(targetClientId)}&ticket=${encodeURIComponent(ticketData.downloadTicket)}`;
+          const downloadUrl = `${API_BASE_URL}/api/v1/${exportType}/${jobId || 'latest'}?clientId=${encodeURIComponent(
+            targetClientId
+          )}&ticket=${encodeURIComponent(ticketData.downloadTicket)}`;
           window.location.href = downloadUrl;
           return;
         }
@@ -274,15 +423,16 @@ function MainPortal() {
     } catch (err) {
       console.warn('[App] Download ticket acquisition failed:', err);
     }
-    // Ticket flow failed — inform the user; do NOT fall back to insecure query-param auth
     alert('Download failed: could not obtain a secure download ticket. Please ensure you are logged in and try again.');
   };
 
   // Recalculate dashboard data dynamically on siteFilter change (SSOT)
   const activeDashboardData = useMemo(() => {
-    return filterDashboardBySite(dashboardData, selectedSite);
+    return filterDashboardBySite(
+      dashboardData as unknown as Parameters<typeof filterDashboardBySite>[0],
+      selectedSite
+    ) as unknown as DashboardPayload | null;
   }, [dashboardData, selectedSite]);
-
 
   // Requirement 1: Device Uptime Distribution for ALL Switches (Core and Non-Core)
   const switchUptimeChartData = useMemo(() => {
@@ -301,7 +451,9 @@ function MainPortal() {
           label: 'Switch Uptime %',
           data: allSwitches.map((d) => d.__effectiveUptime ?? 100),
           backgroundColor: allSwitches.map((d) => {
-            const isCore = String(d.CoreNonCore || '').toLowerCase().includes('core') && !String(d.CoreNonCore || '').toLowerCase().includes('non');
+            const isCore =
+              String(d.CoreNonCore || '').toLowerCase().includes('core') &&
+              !String(d.CoreNonCore || '').toLowerCase().includes('non');
             const uptime = d.__effectiveUptime ?? 100;
             if (uptime < 99.3) return 'hsla(0,73%,58%,0.85)';
             return isCore ? 'hsla(262,52%,62%,0.85)' : 'hsla(212,92%,52%,0.85)';
@@ -314,11 +466,13 @@ function MainPortal() {
 
   // Formatted RCA Category Distribution chart
   const rcaChartData = useMemo(() => {
-    const items = activeDashboardData?.rcaAnalytics?.standardBreakdown?.filter((r) => r.count > 0) ||
-      activeDashboardData?.rcaAnalytics?.rawBreakdown?.filter((r) => r.count > 0) || [];
+    const items =
+      activeDashboardData?.rcaAnalytics?.standardBreakdown?.filter((r) => r.count > 0) ||
+      activeDashboardData?.rcaAnalytics?.rawBreakdown?.filter((r) => r.count > 0) ||
+      [];
     if (!items.length) return null;
     return {
-      labels: items.map((r) => r.category || r.rca),
+      labels: items.map((r) => String(r.category || r.rca || 'Other')),
       datasets: [
         {
           data: items.map((r) => r.count),
@@ -338,7 +492,7 @@ function MainPortal() {
 
   const slaMonthlyData = useMemo(() => {
     const trend = activeDashboardData?.slaAnalytics?.monthlySLATrend || [];
-    return trend.map((t) => ({ label: t.month, value: parseFloat(t.slaPercent) }));
+    return trend.map((t) => ({ label: t.month, value: parseFloat(String(t.slaPercent)) }));
   }, [activeDashboardData?.slaAnalytics]);
 
   const incidentTrendData = useMemo(() => {
@@ -357,7 +511,9 @@ function MainPortal() {
       const devType = String(i.DeviceType || i.device_type || '').toLowerCase();
       return (
         i.IsChangeRequest ||
-        /change request|request fulfillment|ise|wlc|router|asset scan|whitelist|mac address|maintenance|credentials|license|ios upgradation/i.test(cat) ||
+        /change request|request fulfillment|ise|wlc|router|asset scan|whitelist|mac address|maintenance|credentials|license|ios upgradation/i.test(
+          cat
+        ) ||
         (!/sw|switch|ap|access.?point/i.test(devType) && devType.length > 0)
       );
     });
@@ -368,8 +524,12 @@ function MainPortal() {
     const renderProcessing = () => (
       <div style={{ textAlign: 'center', padding: '3rem 2rem' }}>
         <div className="spinner" style={{ width: 40, height: 40, margin: '0 auto 1.5rem' }} />
-        <h3 style={{ fontSize: '1.2rem', fontWeight: 600, color: 'var(--text-primary)', marginBottom: '0.5rem' }}>Processing Report</h3>
-        <p style={{ color: 'var(--text-secondary)' }}>Calculating KPIs, SLA metrics, and RCA breakdown. This may take a few moments...</p>
+        <h3 style={{ fontSize: '1.2rem', fontWeight: 600, color: 'var(--text-primary)', marginBottom: '0.5rem' }}>
+          Processing Report
+        </h3>
+        <p style={{ color: 'var(--text-secondary)' }}>
+          Calculating KPIs, SLA metrics, and RCA breakdown. This may take a few moments...
+        </p>
       </div>
     );
 
@@ -379,27 +539,23 @@ function MainPortal() {
     if (!activeDashboardData) {
       return (
         <div className="empty-state card pad-lg" style={{ textAlign: 'center', padding: '3rem 2rem' }}>
-          <span className="empty-state-icon" style={{ fontSize: '3rem', display: 'block', marginBottom: '1rem' }} aria-hidden="true">📊</span>
+          <span className="empty-state-icon" style={{ fontSize: '3rem', display: 'block', marginBottom: '1rem' }} aria-hidden="true">
+            📊
+          </span>
           <h3 style={{ fontSize: '1.4rem', fontWeight: 600, marginBottom: '0.5rem', color: 'var(--text-primary)' }}>
             No Dashboard Data Loaded
           </h3>
           <p style={{ color: 'var(--text-secondary)', maxWidth: '520px', margin: '0 auto 1.5rem' }}>
-            {status === 'processing'
-              ? 'Processing report files for client... Please wait.'
-              : 'Please upload raw Excel workbooks or select a previous report from history to view executive dashboard analytics.'}
+            Please upload raw Excel workbooks or select a previous report from history to view executive dashboard analytics.
           </p>
-          {status === 'processing' ? (
-            <div className="spinner" style={{ width: 32, height: 32, margin: '1rem auto' }} aria-label="Loading report" />
-          ) : (
-            <div style={{ display: 'flex', gap: '1rem', justifyContent: 'center', flexWrap: 'wrap' }}>
-              <button className="btn btn-primary" onClick={() => setTab('upload')} aria-label="Upload and generate a new report">
-                Upload &amp; Generate Report
-              </button>
-              <button className="btn btn-secondary" onClick={() => setTab('history')} aria-label="Select from report history">
-                Select from History
-              </button>
-            </div>
-          )}
+          <div style={{ display: 'flex', gap: '1rem', justifyContent: 'center', flexWrap: 'wrap' }}>
+            <button className="btn btn-primary" onClick={() => setTab('upload')} aria-label="Upload and generate a new report">
+              Upload &amp; Generate Report
+            </button>
+            <button className="btn btn-secondary" onClick={() => setTab('history')} aria-label="Select from report history">
+              Select from History
+            </button>
+          </div>
         </div>
       );
     }
@@ -407,61 +563,99 @@ function MainPortal() {
     const exec = activeDashboardData.executiveSummary || {};
     const siteSummary = activeDashboardData.siteSummary || [];
     const clientLabel = (activeClient?.code || activeClient?.name || exec.customerName || 'Client').replace(/\s*\(.*\)/, '').trim();
-    const _ticketAvg = (field, fallback) => {
-      const vals = (siteSummary || [])
-        .map(s => parseFloat(s[field]))
-        .filter(n => !isNaN(n));
-      if (vals.length === 0) return fallback;
-      return (vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(2);
-    };
-    const _proTicketAvg = _ticketAvg('proactiveTicketAvg', exec.proactiveSwitchUptime);
-    const _jflTicketAvg = _ticketAvg('jflTicketAvg',       exec.jflSwitchUptime);
     const switchAn = activeDashboardData.switchAnalytics || {};
     const apAn = activeDashboardData.apAnalytics || {};
     const incAn = activeDashboardData.incidentAnalytics || {};
-    const rcaAn = activeDashboardData.rcaAnalytics || {};
+    const rcaAn = activeDashboardData.rcaAnalytics || { totalIncidents: 0, topRca: 'None', breakdown: [] };
     const slaAn = activeDashboardData.slaAnalytics || {};
 
     return (
       <div className="dashboard-section">
         {apiError && (
-          <div className="alert-box alert-error" style={{ marginBottom: '1rem', background: '#f8d7da', color: '#721c24', padding: '0.85rem 1.2rem', borderRadius: '8px', border: '1px solid #f5c6cb', fontWeight: 500 }}>
+          <div
+            className="alert-box alert-error"
+            style={{
+              marginBottom: '1rem',
+              background: '#f8d7da',
+              color: '#721c24',
+              padding: '0.85rem 1.2rem',
+              borderRadius: '8px',
+              border: '1px solid #f5c6cb',
+              fontWeight: 500,
+            }}
+          >
             <strong>Server Alert:</strong> {apiError}
           </div>
         )}
 
-        {/* PART 4: Validation warning banner — rendered only when backend detects data inconsistencies */}
+        {/* Validation warning banner */}
         {activeDashboardData.validationWarnings && activeDashboardData.validationWarnings.length > 0 && (
-          <div className="alert-box alert-warning" style={{ marginBottom: '1rem', background: '#fffbeb', border: '1px solid #fcd34d', padding: '0.85rem 1.2rem', borderRadius: '8px', color: '#92400e' }}>
+          <div
+            className="alert-box alert-warning"
+            style={{
+              marginBottom: '1rem',
+              background: '#fffbeb',
+              border: '1px solid #fcd34d',
+              padding: '0.85rem 1.2rem',
+              borderRadius: '8px',
+              color: '#92400e',
+            }}
+          >
             <strong>Data Validation Warnings:</strong>
             <ul style={{ margin: '0.5rem 0 0', paddingLeft: '1.2rem' }}>
-              {activeDashboardData.validationWarnings.map((w, i) => <li key={i} style={{ fontSize: '0.85rem', marginBottom: '0.2rem' }}>{w}</li>)}
+              {activeDashboardData.validationWarnings.map((w, i) => (
+                <li key={i} style={{ fontSize: '0.85rem', marginBottom: '0.2rem' }}>
+                  {w}
+                </li>
+              ))}
             </ul>
           </div>
         )}
-        {/* FINDING-024 FIX: Success banner is now conditional — shown only when actual
-            report data exists and a real job was processed (jobId set by upload), not for demo data. */}
+
         {activeDashboardData && !apiError && jobId && jobId !== 'latest' && jobId !== 'default' && (
-          <div className="alert-box alert-success" style={{ marginBottom: '1rem', background: '#d4edda', color: '#155724', padding: '0.85rem 1.2rem', borderRadius: '8px', border: '1px solid #c3e6cb', fontWeight: 500, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
+          <div
+            className="alert-box alert-success"
+            style={{
+              marginBottom: '1rem',
+              background: '#d4edda',
+              color: '#155724',
+              padding: '0.85rem 1.2rem',
+              borderRadius: '8px',
+              border: '1px solid #c3e6cb',
+              fontWeight: 500,
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: '0.5rem',
+            }}
+          >
             <div>
-              <strong>Dashboard Generated Successfully</strong> •{' '}
-              <strong>Executive PPT Presentation Generated Successfully</strong> • <strong>IQ-200 Continuous Validation Completed (0 Hallucinations)</strong> — <strong>Ready for Download</strong>
+              <strong>Dashboard Generated Successfully</strong> • <strong>Executive PPT Presentation Generated Successfully</strong> •{' '}
+              <strong>IQ-200 Continuous Validation Completed (0 Hallucinations)</strong> — <strong>Ready for Download</strong>
             </div>
             <button
               onClick={() => setShowAiAuditModal(true)}
-              style={{ background: '#155724', color: '#fff', border: 'none', borderRadius: '6px', padding: '0.3rem 0.75rem', fontSize: '0.8rem', cursor: 'pointer', fontWeight: 600 }}
+              style={{
+                background: '#155724',
+                color: '#fff',
+                border: 'none',
+                borderRadius: '6px',
+                padding: '0.3rem 0.75rem',
+                fontSize: '0.8rem',
+                cursor: 'pointer',
+                fontWeight: 600,
+              }}
             >
               🔍 View Live AI Audit
             </button>
           </div>
         )}
 
-        {/* Customer header — period label consumed from SSOT report_period.display_label */}
+        {/* Customer header */}
         <div className="section-header card pad-md" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
           <div>
-            <h2 className="section-title">
-              {activeClient?.name || exec.customerName || 'Executive Dashboard'}
-            </h2>
+            <h2 className="section-title">{activeClient?.name || exec.customerName || 'Executive Dashboard'}</h2>
             <p className="section-meta">
               Location Context: <strong>{activeLocation}</strong> • Period:{' '}
               <strong>
@@ -495,16 +689,37 @@ function MainPortal() {
 
         {/* IQ-200 Continuous AI Audit Details Modal */}
         {showAiAuditModal && (
-          <div className="modal-backdrop" style={{
-            position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
-            background: 'rgba(15, 23, 42, 0.75)', backdropFilter: 'blur(4px)',
-            display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 9999, padding: '1rem',
-          }}>
-            <div style={{
-              background: '#fff', borderRadius: '14px', maxWidth: '640px', width: '100%',
-              maxHeight: '85vh', overflowY: 'auto', padding: '1.75rem', boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.25)',
-              border: '1px solid #e2e8f0', color: '#0f172a',
-            }}>
+          <div
+            className="modal-backdrop"
+            style={{
+              position: 'fixed',
+              top: 0,
+              left: 0,
+              right: 0,
+              bottom: 0,
+              background: 'rgba(15, 23, 42, 0.75)',
+              backdropFilter: 'blur(4px)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              zIndex: 9999,
+              padding: '1rem',
+            }}
+          >
+            <div
+              style={{
+                background: '#fff',
+                borderRadius: '14px',
+                maxWidth: '640px',
+                width: '100%',
+                maxHeight: '85vh',
+                overflowY: 'auto',
+                padding: '1.75rem',
+                boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.25)',
+                border: '1px solid #e2e8f0',
+                color: '#0f172a',
+              }}
+            >
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
                   <span style={{ fontSize: '1.6rem' }}>🛡️</span>
@@ -525,7 +740,6 @@ function MainPortal() {
                 </button>
               </div>
 
-              {/* Status metrics grid */}
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: '0.75rem', marginBottom: '1.25rem' }}>
                 <div style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: '8px', padding: '0.75rem', textAlign: 'center' }}>
                   <div style={{ fontSize: '0.7rem', color: '#166534', fontWeight: 600 }}>SSOT Grounding</div>
@@ -548,30 +762,44 @@ function MainPortal() {
               <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '1rem', fontSize: '0.82rem', lineHeight: '1.6', marginBottom: '1.25rem' }}>
                 <h4 style={{ margin: '0 0 0.5rem', color: '#0f172a', fontSize: '0.88rem' }}>Live Verification Checks (Continuous on Every Step):</h4>
                 <div style={{ display: 'flex', alignItems: 'flex-start', gap: '0.5rem', color: '#15803d', marginBottom: '0.35rem' }}>
-                  <span style={{ fontWeight: 800 }}>✓</span> <span><strong>Proactive Switch Uptime Grounding:</strong> Dynamic formula evaluated against actual incident resolution minutes without clamping ({exec.proactiveSwitchUptime ?? '-'}%).</span>
+                  <span style={{ fontWeight: 800 }}>✓</span>{' '}
+                  <span>
+                    <strong>Proactive Switch Uptime Grounding:</strong> Dynamic formula evaluated against actual incident resolution minutes without clamping (
+                    {exec.proactiveSwitchUptime ?? '-'}%).
+                  </span>
                 </div>
                 {exec.jflSwitchUptime !== null && exec.jflSwitchUptime !== undefined && (
                   <div style={{ display: 'flex', alignItems: 'flex-start', gap: '0.5rem', color: '#15803d', marginBottom: '0.35rem' }}>
-                    <span style={{ fontWeight: 800 }}>✓</span> <span><strong>{clientLabel} Switch Uptime Grounding:</strong> Formula evaluated deducting contractual hold duration minutes ({exec.jflSwitchUptime ?? '-'}%).</span>
+                    <span style={{ fontWeight: 800 }}>✓</span>{' '}
+                    <span>
+                      <strong>{clientLabel} Switch Uptime Grounding:</strong> Formula evaluated deducting contractual hold duration minutes (
+                      {exec.jflSwitchUptime ?? '-'}%).
+                    </span>
                   </div>
                 )}
                 <div style={{ display: 'flex', alignItems: 'flex-start', gap: '0.5rem', color: '#15803d', marginBottom: '0.35rem' }}>
-                  <span style={{ fontWeight: 800 }}>✓</span> <span><strong>Physical Inventory Identity:</strong> Active Switches ({exec.totalSwitches || 0}) + Active APs ({exec.totalAPs || 0}) + Stock Devices ({exec.totalStockDevices || 0}) = Total Devices ({exec.totalDevices || 0}).</span>
+                  <span style={{ fontWeight: 800 }}>✓</span>{' '}
+                  <span>
+                    <strong>Physical Inventory Identity:</strong> Active Switches ({exec.totalSwitches || 0}) + Active APs ({exec.totalAPs || 0}) + Stock Devices (
+                    {exec.totalStockDevices || 0}) = Total Devices ({exec.totalDevices || 0}).
+                  </span>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'flex-start', gap: '0.5rem', color: '#15803d', marginBottom: '0.35rem' }}>
-                  <span style={{ fontWeight: 800 }}>✓</span> <span><strong>Zero Entity Fabrication:</strong> Monitored Sites ({exec.totalSites ?? '-'}) verified against official customer locations (0 non-monitored city intrusions).</span>
+                  <span style={{ fontWeight: 800 }}>✓</span>{' '}
+                  <span>
+                    <strong>Zero Entity Fabrication:</strong> Monitored Sites ({exec.totalSites ?? '-'}) verified against official customer locations (0 non-monitored city intrusions).
+                  </span>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'flex-start', gap: '0.5rem', color: '#15803d' }}>
-                  <span style={{ fontWeight: 800 }}>✓</span> <span><strong>SLA Target:</strong> Contractual 99.3% uptime target verified dynamically with zero hardcoded drift.</span>
+                  <span style={{ fontWeight: 800 }}>✓</span>{' '}
+                  <span>
+                    <strong>SLA Target:</strong> Contractual 99.3% uptime target verified dynamically with zero hardcoded drift.
+                  </span>
                 </div>
               </div>
 
               <div style={{ textAlign: 'right' }}>
-                <button
-                  onClick={() => setShowAiAuditModal(false)}
-                  className="btn-primary"
-                  style={{ padding: '0.45rem 1.25rem', fontSize: '0.85rem' }}
-                >
+                <button onClick={() => setShowAiAuditModal(false)} className="btn-primary" style={{ padding: '0.45rem 1.25rem', fontSize: '0.85rem' }}>
                   Close Audit Report
                 </button>
               </div>
@@ -593,29 +821,20 @@ function MainPortal() {
           ]
             .filter(({ id }) => !isTabHiddenForClient(activeClient?.id, id))
             .map(({ id, label }) => (
-            <button
-              key={id}
-              className={dashTab === id ? 'dash-tab active' : 'dash-tab'}
-              onClick={() => setDashTab(id)}
-            >
-              {label}
-            </button>
-          ))}
+              <button key={id} className={dashTab === id ? 'dash-tab active' : 'dash-tab'} onClick={() => setDashTab(id)}>
+                {label}
+              </button>
+            ))}
           {activeClient?.id === 'client-mmtcpamp' && (
-            <button
-              className={dashTab === 'reports' ? 'dash-tab active' : 'dash-tab'}
-              onClick={() => setDashTab('reports')}
-            >
+            <button className={dashTab === 'reports' ? 'dash-tab active' : 'dash-tab'} onClick={() => setDashTab('reports')}>
               Report Summary
             </button>
           )}
         </div>
 
-
         {/* ── 1. Executive Summary ──────────────────────────────────────── */}
         {dashTab === 'executive' && (
           <div className="section-body card pad-md">
-            {/* Executive Hero Banner */}
             <div className="exec-banner">
               <div className="exec-banner-left">
                 <h3>Executive Performance Overview</h3>
@@ -624,17 +843,13 @@ function MainPortal() {
               <div className="exec-banner-badges">
                 <span className="exec-badge-item">{exec.totalSites ?? activeDashboardData?.siteSummary?.length ?? '-'} Monitored Sites</span>
                 <span className="exec-badge-item">{exec.totalDevices ?? activeDashboardData?.devices?.length ?? '-'} Active Devices</span>
-                <span className="exec-badge-item" style={{ background: 'rgba(34,197,94,0.2)', color: '#4ade80' }}>Health: {exec.healthLabel || 'Excellent'}</span>
+                <span className="exec-badge-item" style={{ background: 'rgba(34,197,94,0.2)', color: '#4ade80' }}>
+                  Health: {exec.healthLabel || 'Excellent'}
+                </span>
               </div>
             </div>
- 
-            {/* Virtual CTO AI Intelligence Briefing under executiveSummary section */}
-            <EnterpriseInsightCard
-              section="executive"
-              activeTab="executive"
-              activeDashboardData={activeDashboardData}
-              selectedSite={selectedSite}
-            />
+
+            <EnterpriseInsightCard section="executive" activeTab="executive" activeDashboardData={activeDashboardData} selectedSite={selectedSite} />
 
             <div className="exec-section-title">Key Performance Indicators</div>
             <div className="kpi-grid">
@@ -642,16 +857,16 @@ function MainPortal() {
                 { title: 'Customer', value: activeClient?.name || exec.customerName },
                 {
                   title: 'Reporting Period',
-                  value: activeDashboardData?.report_period?.display_label ||
-                    exec.reportingPeriod ||
-                    activeDashboardData?.reportingPeriod ||
-                    ''
+                  value: activeDashboardData?.report_period?.display_label || exec.reportingPeriod || activeDashboardData?.reportingPeriod || '',
                 },
                 { title: 'Total Sites', value: exec.totalSites },
                 { title: 'Active Operational Devices', value: exec.totalDevices },
                 { title: 'Total Access Points (APs)', value: exec.totalAPs },
                 { title: 'AP Incidents Count', value: exec.apIncidents ?? apAn.apIncidents ?? 0 },
-                { title: 'Unique APs with Incidents', value: exec.uniqueAPsWithIncidents ?? siteSummary.reduce((acc, s) => acc + (s.uniqueAPsWithIncidents || 0), 0) },
+                {
+                  title: 'Unique APs with Incidents',
+                  value: exec.uniqueAPsWithIncidents ?? siteSummary.reduce((acc, s) => acc + (s.uniqueAPsWithIncidents || 0), 0),
+                },
                 { title: 'Primary RCA Driver (Switches)', value: exec.primaryRcaSwitches || exec.primaryRca || 'Stable Operations (No Incidents)' },
                 { title: 'Primary RCA Driver (APs)', value: exec.primaryRcaAPs || exec.primaryRcaForAPs || 'Stable Operations (No Incidents)' },
                 ...(exec.jflSwitchUptime !== null && exec.jflSwitchUptime !== undefined
@@ -663,7 +878,7 @@ function MainPortal() {
                 { title: 'SLA Uptime Target', value: slaAn.slaTarget ?? exec.slaTarget ?? 99.3, unit: '%' },
                 { title: 'SLA Compliance', value: exec.slaCompliance, unit: '%' },
                 { title: 'Health Score', value: `${exec.healthScore} (${exec.healthLabel})` },
-                { title: 'Total Incidents', value: exec.totalIncidents }
+                { title: 'Total Incidents', value: exec.totalIncidents },
               ].map((kpi, idx) => (
                 <motion.div
                   key={kpi.title}
@@ -673,7 +888,7 @@ function MainPortal() {
                   whileHover={{ y: -4, transition: { duration: 0.2 } }}
                   style={{ height: '100%' }}
                 >
-                  <KpiCard title={kpi.title} value={kpi.value} unit={kpi.unit} />
+                  <KpiCard title={kpi.title} value={kpi.value as string | number | undefined} unit={kpi.unit} />
                 </motion.div>
               ))}
             </div>
@@ -696,45 +911,48 @@ function MainPortal() {
                 <div style={{ background: '#ffffff', padding: '0.75rem', borderRadius: '8px', border: '1px solid #cbd5e1' }}>
                   <div style={{ fontSize: '0.7rem', color: '#64748b', fontWeight: 600, textTransform: 'uppercase' }}>Isolated External/Power Devices</div>
                   <div style={{ fontSize: '1.25rem', fontWeight: 700, color: '#2563eb' }}>
-                    {(activeDashboardData.devices || []).filter(d => d.__isClientSideOnly).length ||
-                     (activeDashboardData.incidentDetails || activeDashboardData.incidents || []).filter(i => /power|isp|vendor|client|cable|site|third-party/i.test(i.RCA || i.Category || '')).length}
+                    {(activeDashboardData.devices || []).filter((d) => d.__isClientSideOnly).length ||
+                      (activeDashboardData.incidentDetails || activeDashboardData.incidents || []).filter((i) =>
+                        /power|isp|vendor|client|cable|site|third-party/i.test(i.RCA || i.Category || '')
+                      ).length}
                   </div>
                 </div>
                 <div style={{ background: '#ffffff', padding: '0.75rem', borderRadius: '8px', border: '1px solid #cbd5e1' }}>
                   <div style={{ fontSize: '0.7rem', color: '#64748b', fontWeight: 600, textTransform: 'uppercase' }}>MSP Attributable Breaches</div>
                   <div style={{ fontSize: '1.25rem', fontWeight: 700, color: '#dc2626' }}>
-                    {(activeDashboardData.devices || []).filter(d => d.__slaBreach).length ||
-                     (activeDashboardData.incidentDetails || activeDashboardData.incidents || []).filter(i => i.sla_status === 'SLA Breached').length}
+                    {(activeDashboardData.devices || []).filter((d) => d.__slaBreach).length ||
+                      (activeDashboardData.incidentDetails || activeDashboardData.incidents || []).filter((i) => i.sla_status === 'SLA Breached')
+                        .length}
                   </div>
                 </div>
               </div>
             </div>
 
             {/* Stock Inventory List Table */}
-            {activeDashboardData.devices?.filter(d => d.__isStock).length > 0 && (
+            {(activeDashboardData.devices || []).filter((d) => d.__isStock).length > 0 && (
               <div style={{ marginTop: '1.5rem' }}>
                 <h4 style={{ marginBottom: '0.5rem' }}>
-                  Stock Inventory Devices ({activeDashboardData.devices.filter(d => d.__isStock).length}) — Excluded from SLA Penalties
+                  Stock Inventory Devices ({(activeDashboardData.devices || []).filter((d) => d.__isStock).length}) — Excluded from SLA Penalties
                 </h4>
                 <DataTable
                   columns={['DeviceID', 'DeviceType', 'Location', 'Rack', 'Status']}
-                  rows={activeDashboardData.devices.filter(d => d.__isStock).map(d => ({
-                    DeviceID: d.DeviceID,
-                    DeviceType: d.DeviceType || 'N/A',
-                    Location: d.SiteID || d.Location,
-                    Rack: d.Rack || 'STOCK',
-                    Status: 'Stock Inventory'
-                  }))}
+                  rows={(activeDashboardData.devices || [])
+                    .filter((d) => d.__isStock)
+                    .map((d) => ({
+                      DeviceID: d.DeviceID,
+                      DeviceType: d.DeviceType || 'N/A',
+                      Location: d.SiteID || d.Location,
+                      Rack: d.Rack || 'STOCK',
+                      Status: 'Stock Inventory',
+                    }))}
                 />
               </div>
             )}
 
-            {/* Requirement 1: All Switches Core and Non-Core Uptime Distribution */}
+            {/* Switch Uptime Distribution Chart */}
             {switchUptimeChartData && (
               <div className="chart-panel" style={{ marginTop: '1.5rem' }}>
-                <h3 className="chart-panel-title">
-                  Device Uptime Distribution — All Switches (Core &amp; Non-Core)
-                </h3>
+                <h3 className="chart-panel-title">Device Uptime Distribution — All Switches (Core &amp; Non-Core)</h3>
                 <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginBottom: '1rem' }}>
                   Purple = Core Switches • Blue = Non-Core Switches • Red = Below SLA Threshold
                 </p>
@@ -754,39 +972,39 @@ function MainPortal() {
         {/* ── 2. Site Summary ────────────────────────────────────────────── */}
         {dashTab === 'sites' && !isTabHiddenForClient(activeClient?.id, 'sites') && (
           <div className="section-body card pad-md">
-            <EnterpriseInsightCard
-              section="sites"
-              activeTab="sites"
-              activeDashboardData={activeDashboardData}
-              selectedSite={selectedSite}
-            />
+            <EnterpriseInsightCard section="sites" activeTab="sites" activeDashboardData={activeDashboardData} selectedSite={selectedSite} />
             <h3 className="section-title">Site Summary &amp; Site Inspector</h3>
             <p className="section-meta">
               Overview across all monitored sites. Select a site to inspect per-site switches, APs, stock inventory, and incident logs.
             </p>
 
-            {/* Site selector pills */}
             <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', margin: '1rem 0' }}>
               <button
                 className={`dash-tab ${selectedSite === 'ALL' ? 'active' : ''}`}
-                onClick={() => { setSelectedSite('ALL'); setActiveLocation('All Locations'); }}
+                onClick={() => {
+                  setSelectedSite('ALL');
+                  setActiveLocation('All Locations');
+                }}
               >
                 All Sites Overview
               </button>
               {siteSummary
-                .filter(s => !isGenericLocation(s.siteId))
+                .filter((s) => !isGenericLocation(s.siteId))
                 .map((s) => (
                   <button
                     key={s.siteId}
                     className={`dash-tab ${selectedSite === s.siteId ? 'active' : ''}`}
-                    onClick={() => { setSelectedSite(s.siteId); setActiveLocation(s.siteId); }}
+                    onClick={() => {
+                      const nextSite = s.siteId || 'ALL';
+                      setSelectedSite(nextSite);
+                      setActiveLocation(nextSite);
+                    }}
                   >
                     {s.siteId}
                   </button>
                 ))}
             </div>
 
-            {/* Always render full Site Summary Table so all sites stay visible when inspecting a site */}
             <SiteSummaryTable
               sites={siteSummary}
               selectedSite={selectedSite}
@@ -802,9 +1020,9 @@ function MainPortal() {
                 siteId={selectedSite}
                 siteSummary={siteSummary}
                 devices={activeDashboardData?.devices || []}
-                incidents={activeDashboardData?.incidents || []}
+                incidents={(activeDashboardData?.incidents || []) as unknown as SiteInspectorProps['incidents']}
                 clientCode={clientLabel}
-                data={activeDashboardData}
+                data={activeDashboardData as unknown as SiteInspectorProps['data']}
                 lineage={activeDashboardData?.lineage}
                 onClose={() => {
                   setSelectedSite('ALL');
@@ -818,15 +1036,9 @@ function MainPortal() {
         {/* ── 3. Switch Analytics ─────────────────────────────────────────── */}
         {dashTab === 'switches' && !isTabHiddenForClient(activeClient?.id, 'switches') && (
           <div className="section-body card pad-md">
-            <EnterpriseInsightCard
-              section="switches"
-              activeTab="switches"
-              activeDashboardData={activeDashboardData}
-              selectedSite={selectedSite}
-            />
+            <EnterpriseInsightCard section="switches" activeTab="switches" activeDashboardData={activeDashboardData} selectedSite={selectedSite} />
             <h3 className="section-title">Switch Analytics</h3>
 
-            {/* Uptime KPIs */}
             <div className="kpi-grid">
               <KpiCard title="Total Switches" value={switchAn.totalSwitches ?? 0} />
               <KpiCard title="Core Switches" value={switchAn.coreSwitches ?? 0} />
@@ -836,27 +1048,32 @@ function MainPortal() {
               <KpiCard title="Total Switch Incidents" value={switchAn.switchIncidents ?? switchAn.totalSwitchIncidents ?? 0} />
             </div>
 
-            {/* Incident Resolution SLA Summary */}
             {switchAn.slaSummary && switchAn.slaSummary.total > 0 && (
               <div style={{ marginTop: '1.5rem' }}>
                 <h4 style={{ marginBottom: '0.75rem', color: 'var(--text-primary)', fontWeight: 700 }}>
                   Incident Resolution SLA Summary
                   <span style={{ marginLeft: '0.5rem', fontSize: '0.78rem', fontWeight: 400, color: 'var(--text-secondary)' }}>
-                    (target: {switchAn.slaSummary.total > 0 ? (switchAn.incidentSLADetails?.[0]?.sla_target_hours ?? 2) : 2}h per incident)
+                    (target: {switchAn.slaSummary.total > 0 ? switchAn.incidentSLADetails?.[0]?.sla_target_hours ?? 2 : 2}h per incident)
                   </span>
                 </h4>
                 <div className="kpi-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))' }}>
                   <div className="kpi-card" style={{ padding: '0.85rem 1rem', borderLeft: '4px solid #22c55e' }}>
                     <span className="kpi-label">SLA Met</span>
-                    <span className="kpi-value" style={{ color: '#16a34a' }}>{switchAn.slaSummary.met}</span>
+                    <span className="kpi-value" style={{ color: '#16a34a' }}>
+                      {switchAn.slaSummary.met}
+                    </span>
                   </div>
                   <div className="kpi-card" style={{ padding: '0.85rem 1rem', borderLeft: '4px solid #ef4444' }}>
                     <span className="kpi-label">SLA Breached</span>
-                    <span className="kpi-value" style={{ color: '#dc2626' }}>{switchAn.slaSummary.breached}</span>
+                    <span className="kpi-value" style={{ color: '#dc2626' }}>
+                      {switchAn.slaSummary.breached}
+                    </span>
                   </div>
                   <div className="kpi-card" style={{ padding: '0.85rem 1rem', borderLeft: '4px solid #94a3b8' }}>
                     <span className="kpi-label">No Timing Data</span>
-                    <span className="kpi-value" style={{ color: 'var(--text-secondary)' }}>{switchAn.slaSummary.unknown}</span>
+                    <span className="kpi-value" style={{ color: 'var(--text-secondary)' }}>
+                      {switchAn.slaSummary.unknown}
+                    </span>
                   </div>
                   <div className="kpi-card" style={{ padding: '0.85rem 1rem', borderLeft: '4px solid #3b82f6' }}>
                     <span className="kpi-label">% SLA Met</span>
@@ -868,16 +1085,14 @@ function MainPortal() {
               </div>
             )}
 
-            {/* RCA Breakdown for Switch Incidents */}
-            {switchAn.rcaBreakdown?.length > 0 && (
+            {(switchAn.rcaBreakdown?.length || 0) > 0 && (
               <div style={{ marginTop: '1.5rem' }}>
                 <h4 style={{ marginBottom: '0.5rem', color: 'var(--text-primary)' }}>RCA Breakdown — Switch Incidents</h4>
-                <DataTable columns={['rca', 'count', 'percentage']} rows={switchAn.rcaBreakdown} noScroll />
+                <DataTable columns={['rca', 'count', 'percentage']} rows={switchAn.rcaBreakdown || []} noScroll />
               </div>
             )}
 
-            {/* Per-Incident SLA Status Table */}
-            {switchAn.incidentSLADetails?.length > 0 && (
+            {(switchAn.incidentSLADetails?.length || 0) > 0 && (
               <div style={{ marginTop: '1.5rem' }}>
                 <h4 style={{ marginBottom: '0.5rem', color: 'var(--text-primary)' }}>Switch Incident SLA Details</h4>
                 <div style={{ overflowX: 'auto' }}>
@@ -895,42 +1110,84 @@ function MainPortal() {
                       </tr>
                     </thead>
                     <tbody>
-                      {switchAn.incidentSLADetails.map((row, i) => {
+                      {(switchAn.incidentSLADetails || []).map((row, i) => {
                         const ref = row.display_reference || { type: 'Incident ID', value: row.IncidentID };
                         return (
                           <tr key={i}>
                             <td style={{ padding: '0.4rem 0.5rem', fontSize: '0.78rem' }}>
-                              <div style={{ fontSize: '0.65rem', color: 'var(--text-secondary)', textTransform: 'uppercase', fontWeight: 600 }}>{ref.type}</div>
+                              <div style={{ fontSize: '0.65rem', color: 'var(--text-secondary)', textTransform: 'uppercase', fontWeight: 600 }}>
+                                {ref.type}
+                              </div>
                               <strong>{ref.value}</strong>
                             </td>
-                            <td style={{ padding: '0.4rem 0.5rem', fontSize: '0.78rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={row.Device}>{row.Device}</td>
-                            <td style={{ padding: '0.4rem 0.5rem', fontSize: '0.78rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'var(--accent-blue, #2563eb)' }} title={row.SerialNo}>{row.SerialNo || 'N/A'}</td>
-                            <td style={{ padding: '0.4rem 0.5rem', fontSize: '0.78rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={row.Location}>{row.Location}</td>
+                            <td
+                              style={{ padding: '0.4rem 0.5rem', fontSize: '0.78rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                              title={row.Device}
+                            >
+                              {row.Device}
+                            </td>
+                            <td
+                              style={{
+                                padding: '0.4rem 0.5rem',
+                                fontSize: '0.78rem',
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis',
+                                whiteSpace: 'nowrap',
+                                color: 'var(--accent-blue, #2563eb)',
+                              }}
+                              title={row.SerialNo}
+                            >
+                              {row.SerialNo || 'N/A'}
+                            </td>
+                            <td
+                              style={{ padding: '0.4rem 0.5rem', fontSize: '0.78rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                              title={row.Location}
+                            >
+                              {row.Location}
+                            </td>
                             <td style={{ padding: '0.4rem 0.5rem', fontSize: '0.78rem', textAlign: 'center' }}>
-                              {row.resolution_time_hours !== null && row.resolution_time_hours !== undefined
-                                ? `${row.resolution_time_hours}h`
-                                : <span style={{ color: 'var(--text-secondary)' }}>—</span>}
+                              {row.resolution_time_hours !== null && row.resolution_time_hours !== undefined ? (
+                                `${row.resolution_time_hours}h`
+                              ) : (
+                                <span style={{ color: 'var(--text-secondary)' }}>—</span>
+                              )}
                             </td>
                             <td style={{ padding: '0.4rem 0.5rem', fontSize: '0.78rem', textAlign: 'center' }}>{row.sla_target_hours ?? 2}h</td>
                             <td style={{ padding: '0.4rem 0.5rem', textAlign: 'center' }}>
                               {row.sla_status ? (
-                                <span style={{
-                                  padding: '0.15rem 0.5rem', borderRadius: '4px', fontSize: '0.7rem', fontWeight: 700,
-                                  background:
-                                    row.sla_status === 'SLA Met' ? '#dcfce7' :
-                                      row.sla_status === 'Open' ? '#eff6ff' : '#fee2e2',
-                                  color:
-                                    row.sla_status === 'SLA Met' ? '#15803d' :
-                                      row.sla_status === 'Open' ? '#1d4ed8' : '#991b1b',
-                                  border: `1px solid ${row.sla_status === 'SLA Met' ? '#86efac' :
-                                    row.sla_status === 'Open' ? '#bfdbfe' : '#fca5a5'
-                                    }`,
-                                }}>{row.sla_status}</span>
+                                <span
+                                  style={{
+                                    padding: '0.15rem 0.5rem',
+                                    borderRadius: '4px',
+                                    fontSize: '0.7rem',
+                                    fontWeight: 700,
+                                    background: row.sla_status === 'SLA Met' ? '#dcfce7' : row.sla_status === 'Open' ? '#eff6ff' : '#fee2e2',
+                                    color: row.sla_status === 'SLA Met' ? '#15803d' : row.sla_status === 'Open' ? '#1d4ed8' : '#991b1b',
+                                    border: `1px solid ${row.sla_status === 'SLA Met' ? '#86efac' : row.sla_status === 'Open' ? '#bfdbfe' : '#fca5a5'}`,
+                                  }}
+                                >
+                                  {row.sla_status}
+                                </span>
                               ) : (
-                                <span style={{ padding: '0.15rem 0.5rem', borderRadius: '4px', fontSize: '0.7rem', fontWeight: 600, background: '#f1f5f9', color: 'var(--text-secondary)', border: '1px solid #e2e8f0' }}>No Data</span>
+                                <span
+                                  style={{
+                                    padding: '0.15rem 0.5rem',
+                                    borderRadius: '4px',
+                                    fontSize: '0.7rem',
+                                    fontWeight: 600,
+                                    background: '#f1f5f9',
+                                    color: 'var(--text-secondary)',
+                                    border: '1px solid #e2e8f0',
+                                  }}
+                                >
+                                  No Data
+                                </span>
                               )}
                             </td>
-                            <td style={{ padding: '0.4rem 0.5rem', fontSize: '0.78rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={row.RCA || 'Unknown'}>
+                            <td
+                              style={{ padding: '0.4rem 0.5rem', fontSize: '0.78rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                              title={row.RCA || 'Unknown'}
+                            >
                               {row.RCA || 'Unknown'}
                             </td>
                           </tr>
@@ -942,17 +1199,18 @@ function MainPortal() {
               </div>
             )}
 
-
-            {switchAn.expandedRackwiseUptime?.length > 0 && (
+            {(switchAn.expandedRackwiseUptime?.length || 0) > 0 && (
               <div style={{ marginTop: '1.5rem' }}>
                 <h4 style={{ marginBottom: '0.5rem', color: 'var(--text-primary)' }}>Expanded Rack-wise Switch Uptime Summary</h4>
                 <DataTable
                   columns={['displaySNo', 'site', 'rack', 'serialNumber', 'switchCount', 'monthlyUptime', 'operatingStatus']}
-                  rows={switchAn.expandedRackwiseUptime.map((r, i, arr) => {
+                  rows={(switchAn.expandedRackwiseUptime || []).map((r, i, arr) => {
                     const isFirstInRack = i === 0 || r.rack !== arr[i - 1].rack || r.site !== arr[i - 1].site;
                     let rackIndex = 1;
                     if (isFirstInRack) {
-                      rackIndex = (arr.slice(0, i).filter((item, idx) => idx === 0 || item.rack !== arr[idx - 1].rack || item.site !== arr[idx - 1].site).length) + 1;
+                      rackIndex =
+                        arr.slice(0, i).filter((item, idx) => idx === 0 || item.rack !== arr[idx - 1].rack || item.site !== arr[idx - 1].site).length +
+                        1;
                     }
                     return {
                       ...r,
@@ -977,22 +1235,15 @@ function MainPortal() {
         {/* ── 4. AP Analytics ─────────────────────────────────────────────── */}
         {dashTab === 'aps' && !isTabHiddenForClient(activeClient?.id, 'aps') && (
           <div className="section-body card pad-md">
-            <EnterpriseInsightCard
-              section="aps"
-              activeTab="aps"
-              activeDashboardData={activeDashboardData}
-              selectedSite={selectedSite}
-            />
+            <EnterpriseInsightCard section="aps" activeTab="aps" activeDashboardData={activeDashboardData} selectedSite={selectedSite} />
             <h3 className="section-title">Access Point (AP) Analytics</h3>
 
-            {/* AP KPIs — no uptime per requirement */}
             <div className="kpi-grid">
               <KpiCard title="Total APs" value={apAn.totalAPs ?? 0} />
               <KpiCard title="Total AP Incidents" value={apAn.apIncidents ?? apAn.totalAPIncidentRows ?? 0} />
               <KpiCard title="Unique APs with Incidents" value={apAn.uniqueAPsWithIncidents ?? 0} />
             </div>
 
-            {/* Incident Resolution SLA Summary */}
             {apAn.slaSummary && apAn.slaSummary.total > 0 && (
               <div style={{ marginTop: '1.5rem' }}>
                 <h4 style={{ marginBottom: '0.75rem', color: 'var(--text-primary)', fontWeight: 700 }}>
@@ -1004,15 +1255,21 @@ function MainPortal() {
                 <div className="kpi-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))' }}>
                   <div className="kpi-card" style={{ padding: '0.85rem 1rem', borderLeft: '4px solid #22c55e' }}>
                     <span className="kpi-label">SLA Met</span>
-                    <span className="kpi-value" style={{ color: '#16a34a' }}>{apAn.slaSummary.met}</span>
+                    <span className="kpi-value" style={{ color: '#16a34a' }}>
+                      {apAn.slaSummary.met}
+                    </span>
                   </div>
                   <div className="kpi-card" style={{ padding: '0.85rem 1rem', borderLeft: '4px solid #ef4444' }}>
                     <span className="kpi-label">SLA Breached</span>
-                    <span className="kpi-value" style={{ color: '#dc2626' }}>{apAn.slaSummary.breached}</span>
+                    <span className="kpi-value" style={{ color: '#dc2626' }}>
+                      {apAn.slaSummary.breached}
+                    </span>
                   </div>
                   <div className="kpi-card" style={{ padding: '0.85rem 1rem', borderLeft: '4px solid #94a3b8' }}>
                     <span className="kpi-label">No Timing Data</span>
-                    <span className="kpi-value" style={{ color: 'var(--text-secondary)' }}>{apAn.slaSummary.unknown}</span>
+                    <span className="kpi-value" style={{ color: 'var(--text-secondary)' }}>
+                      {apAn.slaSummary.unknown}
+                    </span>
                   </div>
                   <div className="kpi-card" style={{ padding: '0.85rem 1rem', borderLeft: '4px solid #3b82f6' }}>
                     <span className="kpi-label">% SLA Met</span>
@@ -1024,16 +1281,14 @@ function MainPortal() {
               </div>
             )}
 
-            {/* RCA Breakdown for AP Incidents */}
-            {apAn.rcaBreakdown?.length > 0 && (
+            {(apAn.rcaBreakdown?.length || 0) > 0 && (
               <div style={{ marginTop: '1.5rem' }}>
                 <h4 style={{ marginBottom: '0.5rem', color: 'var(--text-primary)' }}>RCA Breakdown — AP Incidents</h4>
-                <DataTable columns={['rca', 'count', 'percentage']} rows={apAn.rcaBreakdown} noScroll />
+                <DataTable columns={['rca', 'count', 'percentage']} rows={apAn.rcaBreakdown || []} noScroll />
               </div>
             )}
 
-            {/* Per-Incident SLA Status Table */}
-            {apAn.incidentSLADetails?.length > 0 && (
+            {(apAn.incidentSLADetails?.length || 0) > 0 && (
               <div style={{ marginTop: '1.5rem' }}>
                 <h4 style={{ marginBottom: '0.5rem', color: 'var(--text-primary)' }}>AP Incident SLA Details</h4>
                 <div style={{ overflowX: 'auto' }}>
@@ -1051,42 +1306,84 @@ function MainPortal() {
                       </tr>
                     </thead>
                     <tbody>
-                      {apAn.incidentSLADetails.map((row, i) => {
+                      {(apAn.incidentSLADetails || []).map((row, i) => {
                         const ref = row.display_reference || { type: 'Incident ID', value: row.IncidentID };
                         return (
                           <tr key={i}>
                             <td style={{ padding: '0.4rem 0.5rem', fontSize: '0.78rem' }}>
-                              <div style={{ fontSize: '0.65rem', color: 'var(--text-secondary)', textTransform: 'uppercase', fontWeight: 600 }}>{ref.type}</div>
+                              <div style={{ fontSize: '0.65rem', color: 'var(--text-secondary)', textTransform: 'uppercase', fontWeight: 600 }}>
+                                {ref.type}
+                              </div>
                               <strong>{ref.value}</strong>
                             </td>
-                            <td style={{ padding: '0.4rem 0.5rem', fontSize: '0.78rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={row.Device}>{row.Device}</td>
-                            <td style={{ padding: '0.4rem 0.5rem', fontSize: '0.78rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'var(--accent-blue, #2563eb)' }} title={row.SerialNo}>{row.SerialNo || 'N/A'}</td>
-                            <td style={{ padding: '0.4rem 0.5rem', fontSize: '0.78rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={row.Location}>{row.Location}</td>
+                            <td
+                              style={{ padding: '0.4rem 0.5rem', fontSize: '0.78rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                              title={row.Device}
+                            >
+                              {row.Device}
+                            </td>
+                            <td
+                              style={{
+                                padding: '0.4rem 0.5rem',
+                                fontSize: '0.78rem',
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis',
+                                whiteSpace: 'nowrap',
+                                color: 'var(--accent-blue, #2563eb)',
+                              }}
+                              title={row.SerialNo}
+                            >
+                              {row.SerialNo || 'N/A'}
+                            </td>
+                            <td
+                              style={{ padding: '0.4rem 0.5rem', fontSize: '0.78rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                              title={row.Location}
+                            >
+                              {row.Location}
+                            </td>
                             <td style={{ padding: '0.4rem 0.5rem', fontSize: '0.78rem', textAlign: 'center' }}>
-                              {row.resolution_time_hours !== null && row.resolution_time_hours !== undefined
-                                ? `${row.resolution_time_hours}h`
-                                : <span style={{ color: 'var(--text-secondary)' }}>—</span>}
+                              {row.resolution_time_hours !== null && row.resolution_time_hours !== undefined ? (
+                                `${row.resolution_time_hours}h`
+                              ) : (
+                                <span style={{ color: 'var(--text-secondary)' }}>—</span>
+                              )}
                             </td>
                             <td style={{ padding: '0.4rem 0.5rem', fontSize: '0.78rem', textAlign: 'center' }}>{row.sla_target_hours ?? 2}h</td>
                             <td style={{ padding: '0.4rem 0.5rem', textAlign: 'center' }}>
                               {row.sla_status ? (
-                                <span style={{
-                                  padding: '0.15rem 0.5rem', borderRadius: '4px', fontSize: '0.7rem', fontWeight: 700,
-                                  background:
-                                    row.sla_status === 'SLA Met' ? '#dcfce7' :
-                                      row.sla_status === 'Open' ? '#eff6ff' : '#fee2e2',
-                                  color:
-                                    row.sla_status === 'SLA Met' ? '#15803d' :
-                                      row.sla_status === 'Open' ? '#1d4ed8' : '#991b1b',
-                                  border: `1px solid ${row.sla_status === 'SLA Met' ? '#86efac' :
-                                    row.sla_status === 'Open' ? '#bfdbfe' : '#fca5a5'
-                                    }`,
-                                }}>{row.sla_status}</span>
+                                <span
+                                  style={{
+                                    padding: '0.15rem 0.5rem',
+                                    borderRadius: '4px',
+                                    fontSize: '0.7rem',
+                                    fontWeight: 700,
+                                    background: row.sla_status === 'SLA Met' ? '#dcfce7' : row.sla_status === 'Open' ? '#eff6ff' : '#fee2e2',
+                                    color: row.sla_status === 'SLA Met' ? '#15803d' : row.sla_status === 'Open' ? '#1d4ed8' : '#991b1b',
+                                    border: `1px solid ${row.sla_status === 'SLA Met' ? '#86efac' : row.sla_status === 'Open' ? '#bfdbfe' : '#fca5a5'}`,
+                                  }}
+                                >
+                                  {row.sla_status}
+                                </span>
                               ) : (
-                                <span style={{ padding: '0.15rem 0.5rem', borderRadius: '4px', fontSize: '0.7rem', fontWeight: 600, background: '#f1f5f9', color: 'var(--text-secondary)', border: '1px solid #e2e8f0' }}>No Data</span>
+                                <span
+                                  style={{
+                                    padding: '0.15rem 0.5rem',
+                                    borderRadius: '4px',
+                                    fontSize: '0.7rem',
+                                    fontWeight: 600,
+                                    background: '#f1f5f9',
+                                    color: 'var(--text-secondary)',
+                                    border: '1px solid #e2e8f0',
+                                  }}
+                                >
+                                  No Data
+                                </span>
                               )}
                             </td>
-                            <td style={{ padding: '0.4rem 0.5rem', fontSize: '0.78rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={row.RCA || 'Unknown'}>
+                            <td
+                              style={{ padding: '0.4rem 0.5rem', fontSize: '0.78rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                              title={row.RCA || 'Unknown'}
+                            >
                               {row.RCA || 'Unknown'}
                             </td>
                           </tr>
@@ -1098,13 +1395,10 @@ function MainPortal() {
               </div>
             )}
 
-            {apAn.top10APOutages?.length > 0 && (
+            {(apAn.top10APOutages?.length || 0) > 0 && (
               <div style={{ marginTop: '1.5rem' }}>
                 <h4 style={{ marginBottom: '0.5rem', color: 'var(--text-primary)' }}>Top AP Outages (Highest Incident Count)</h4>
-                <DataTable
-                  columns={['DeviceID', 'SerialNo', 'Location', 'incCount']}
-                  rows={apAn.top10APOutages}
-                />
+                <DataTable columns={['DeviceID', 'SerialNo', 'Location', 'incCount']} rows={apAn.top10APOutages || []} />
               </div>
             )}
           </div>
@@ -1113,14 +1407,8 @@ function MainPortal() {
         {/* ── 5. Incident Analytics ──────────────────────────────────────── */}
         {dashTab === 'incidents' && (
           <div className="section-body card pad-md">
-            <EnterpriseInsightCard
-              section="incidents"
-              activeTab="incidents"
-              activeDashboardData={activeDashboardData}
-              selectedSite={selectedSite}
-            />
+            <EnterpriseInsightCard section="incidents" activeTab="incidents" activeDashboardData={activeDashboardData} selectedSite={selectedSite} />
             <h3 className="section-title">Incident Analytics</h3>
-            {/* Requirement 5: MTTR KPI card removed from frontend. MTTR is retained in backend for audit only. */}
             <div className="kpi-grid">
               <KpiCard title="Total Incidents" value={incAn.totalIncidents ?? 0} />
               <KpiCard title="Critical (P1 / Core)" value={incAn.criticalIncidents ?? 0} />
@@ -1131,9 +1419,21 @@ function MainPortal() {
             {incidentTrendData.length > 0 && (
               <div className="chart-panel" style={{ marginTop: '1.5rem' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '0.5rem' }}>
-                  <h3 className="chart-panel-title" style={{ margin: 0 }}>Monthly Incident Volume Trend</h3>
+                  <h3 className="chart-panel-title" style={{ margin: 0 }}>
+                    Monthly Incident Volume Trend
+                  </h3>
                   {incAn.dataWarning && (
-                    <span style={{ fontSize: '0.8rem', color: '#b45309', background: '#fef3c7', border: '1px solid #fde68a', borderRadius: '4px', padding: '0.2rem 0.5rem', fontWeight: 500 }}>
+                    <span
+                      style={{
+                        fontSize: '0.8rem',
+                        color: '#b45309',
+                        background: '#fef3c7',
+                        border: '1px solid #fde68a',
+                        borderRadius: '4px',
+                        padding: '0.2rem 0.5rem',
+                        fontWeight: 500,
+                      }}
+                    >
                       ⚠️ {incAn.dataWarning}
                     </span>
                   )}
@@ -1142,10 +1442,10 @@ function MainPortal() {
               </div>
             )}
 
-            {incAn.siteWiseIncidents?.length > 0 && (
+            {(incAn.siteWiseIncidents?.length || 0) > 0 && (
               <div style={{ marginTop: '1.5rem' }}>
                 <h4 style={{ marginBottom: '0.5rem', color: 'var(--text-primary)' }}>Site-wise Incident Breakdown</h4>
-                <DataTable columns={['siteId', 'count']} rows={incAn.siteWiseIncidents} />
+                <DataTable columns={['siteId', 'count']} rows={incAn.siteWiseIncidents || []} />
               </div>
             )}
           </div>
@@ -1154,19 +1454,13 @@ function MainPortal() {
         {/* ── 6. RCA Analytics ──────────────────────────────────────────── */}
         {dashTab === 'rca' && (
           <div className="section-body card pad-md">
-            <EnterpriseInsightCard
-              section="rca"
-              activeTab="rca"
-              activeDashboardData={activeDashboardData}
-              selectedSite={selectedSite}
-            />
+            <EnterpriseInsightCard section="rca" activeTab="rca" activeDashboardData={activeDashboardData} selectedSite={selectedSite} />
             <h3 className="section-title">Root Cause Analysis (RCA)</h3>
             <div className="kpi-grid" style={{ marginBottom: '1.5rem' }}>
               <KpiCard title="Total Analyzed Incidents" value={rcaAn.totalIncidents ?? 0} />
               <KpiCard title="Primary Root Cause" value={rcaAn.topRca ?? 'None'} />
             </div>
 
-            {/* RCA Category Doughnut chart — full width */}
             {rcaChartData && (
               <div className="chart-panel" style={{ marginBottom: '1.5rem' }}>
                 <h3 className="chart-panel-title">RCA Category Distribution</h3>
@@ -1176,19 +1470,17 @@ function MainPortal() {
               </div>
             )}
 
-            {/* Standard RCA Category Breakdown — full width, no scroll */}
-            {rcaAn.standardBreakdown?.length > 0 && (
+            {(rcaAn.standardBreakdown?.length || 0) > 0 && (
               <div style={{ marginBottom: '1.5rem' }}>
                 <h4 style={{ marginBottom: '0.5rem', color: 'var(--text-primary)' }}>Standard RCA Category Breakdown</h4>
-                <DataTable columns={['category', 'count', 'percentage']} rows={rcaAn.standardBreakdown} noScroll />
+                <DataTable columns={['category', 'count', 'percentage']} rows={rcaAn.standardBreakdown || []} noScroll />
               </div>
             )}
 
-            {/* Raw RCA Breakdown — full width, no scroll */}
-            {rcaAn.rawBreakdown?.length > 0 && (
+            {(rcaAn.rawBreakdown?.length || 0) > 0 && (
               <div>
                 <h4 style={{ marginBottom: '0.5rem', color: 'var(--text-primary)' }}>Raw RCA Breakdown (All Incidents)</h4>
-                <DataTable columns={['rca', 'count', 'percentage']} rows={rcaAn.rawBreakdown} noScroll />
+                <DataTable columns={['rca', 'count', 'percentage']} rows={rcaAn.rawBreakdown || []} noScroll />
               </div>
             )}
           </div>
@@ -1197,31 +1489,29 @@ function MainPortal() {
         {/* ── 7. SLA Analytics ──────────────────────────────────────────── */}
         {dashTab === 'sla' && (
           <div className="section-body card pad-md">
-            <EnterpriseInsightCard
-              section="sla"
-              activeTab="sla"
-              activeDashboardData={activeDashboardData}
-              selectedSite={selectedSite}
-            />
+            <EnterpriseInsightCard section="sla" activeTab="sla" activeDashboardData={activeDashboardData} selectedSite={selectedSite} />
             <h3 className="section-title">SLA Analytics (Active Operational Devices)</h3>
             <div className="kpi-grid">
               <KpiCard title="DEVICE UPTIME SLA" value={slaAn.overallSLAPercent ?? '100.00'} unit="%" />
-              {/* Device SLA Status: single clean Met/Breached indicator — no raw % target shown */}
-              <div className="kpi-card" style={{
-                borderLeft: `4px solid ${parseFloat(slaAn.overallSLAPercent ?? 100) >= parseFloat(slaAn.slaTarget ?? 99.3)
-                  ? '#22c55e' : '#ef4444'
+              <div
+                className="kpi-card"
+                style={{
+                  borderLeft: `4px solid ${
+                    parseFloat(String(slaAn.overallSLAPercent ?? 100)) >= parseFloat(String(slaAn.slaTarget ?? 99.3)) ? '#22c55e' : '#ef4444'
                   }`,
-              }}>
+                }}
+              >
                 <span className="kpi-label">Device SLA Status</span>
-                <span className="kpi-value" style={{
-                  color: parseFloat(slaAn.overallSLAPercent ?? 100) >= parseFloat(slaAn.slaTarget ?? 99.3)
-                    ? '#16a34a' : '#dc2626',
-                  fontSize: '1.1rem',
-                  fontWeight: 700,
-                }}>
-                  {parseFloat(slaAn.overallSLAPercent ?? 100) >= parseFloat(slaAn.slaTarget ?? 99.3)
-                    ? 'SLA Met'
-                    : 'SLA Breached'}
+                <span
+                  className="kpi-value"
+                  style={{
+                    color:
+                      parseFloat(String(slaAn.overallSLAPercent ?? 100)) >= parseFloat(String(slaAn.slaTarget ?? 99.3)) ? '#16a34a' : '#dc2626',
+                    fontSize: '1.1rem',
+                    fontWeight: 700,
+                  }}
+                >
+                  {parseFloat(String(slaAn.overallSLAPercent ?? 100)) >= parseFloat(String(slaAn.slaTarget ?? 99.3)) ? 'SLA Met' : 'SLA Breached'}
                 </span>
               </div>
               <KpiCard title="Compliant Active Devices" value={slaAn.compliantDevices ?? 0} />
@@ -1237,12 +1527,10 @@ function MainPortal() {
               </div>
             )}
 
-            {slaAn.deviceSLA?.length > 0 && (
+            {(slaAn.deviceSLA?.length || 0) > 0 && (
               <div style={{ marginTop: '1.5rem' }}>
-                <h4 style={{ marginBottom: '0.5rem', color: 'var(--text-primary)' }}>
-                  Active Operational Devices Below SLA Threshold
-                </h4>
-                <DataTable columns={['DeviceID', 'SerialNo', 'Location', 'uptime', 'slaTarget', 'gap']} rows={slaAn.deviceSLA} />
+                <h4 style={{ marginBottom: '0.5rem', color: 'var(--text-primary)' }}>Active Operational Devices Below SLA Threshold</h4>
+                <DataTable columns={['DeviceID', 'SerialNo', 'Location', 'uptime', 'slaTarget', 'gap']} rows={slaAn.deviceSLA || []} />
               </div>
             )}
           </div>
@@ -1251,38 +1539,58 @@ function MainPortal() {
         {/* ── 8. Other Activity ──────────────────────────────────────────── */}
         {dashTab === 'other' && (
           <div className="section-body card pad-md">
-            <EnterpriseInsightCard
-              section="other"
-              activeTab="other"
-              activeDashboardData={activeDashboardData}
-              selectedSite={selectedSite}
-            />
-            <h3 className="section-title">Other Activity — Change Requests, Maintenance, Request Fulfillment & Non-Hardware Tickets</h3>
-            <div className={`kpi-grid ${activeClient?.id === 'client-mmtcpamp' ? 'grid-cols-4' : 'grid-cols-3'}`} style={activeClient?.id === 'client-mmtcpamp' ? { gridTemplateColumns: 'repeat(4, minmax(0, 1fr))' } : undefined}>
+            <EnterpriseInsightCard section="other" activeTab="other" activeDashboardData={activeDashboardData} selectedSite={selectedSite} />
+            <h3 className="section-title">
+              Other Activity — Change Requests, Maintenance, Request Fulfillment &amp; Non-Hardware Tickets
+            </h3>
+            <div
+              className={`kpi-grid ${activeClient?.id === 'client-mmtcpamp' ? 'grid-cols-4' : 'grid-cols-3'}`}
+              style={activeClient?.id === 'client-mmtcpamp' ? { gridTemplateColumns: 'repeat(4, minmax(0, 1fr))' } : undefined}
+            >
               <KpiCard title="Total Other Activity Tickets" value={otherActivityIncidents.length} />
-              <KpiCard title="Change Requests & Fulfillment" value={otherActivityIncidents.filter(i => i.IsChangeRequest || /change|fulfillment|license|licence|whitelist|request|configuration/i.test((i.SubCategory || '') + ' ' + (i.Category || '') + ' ' + (i.Description || '') + ' ' + (i.RCA || ''))).length} />
-              <KpiCard title="Maintenance & Asset Tasks" value={otherActivityIncidents.filter(i => /asset|maintenance|credentials|shutdown|power load|ad disjoined|scheduled/i.test((i.SubCategory || '') + ' ' + (i.Category || '') + ' ' + (i.Description || '') + ' ' + (i.RCA || ''))).length} />
+              <KpiCard
+                title="Change Requests & Fulfillment"
+                value={
+                  otherActivityIncidents.filter(
+                    (i) =>
+                      i.IsChangeRequest ||
+                      /change|fulfillment|license|licence|whitelist|request|configuration/i.test(
+                        `${i.SubCategory || ''} ${i.Category || ''} ${i.Description || ''} ${i.RCA || ''}`
+                      )
+                  ).length
+                }
+              />
+              <KpiCard
+                title="Maintenance & Asset Tasks"
+                value={
+                  otherActivityIncidents.filter((i) =>
+                    /asset|maintenance|credentials|shutdown|power load|ad disjoined|scheduled/i.test(
+                      `${i.SubCategory || ''} ${i.Category || ''} ${i.Description || ''} ${i.RCA || ''}`
+                    )
+                  ).length
+                }
+              />
               {activeClient?.id === 'client-mmtcpamp' && (
                 <KpiCard
                   title="Upgrades"
-                  value={otherActivityIncidents.filter(o => /upgrade/i.test(o.SubCategory || o.sub_category || o.subCategory || '')).length}
+                  value={otherActivityIncidents.filter((o) => /upgrade/i.test(String(o.SubCategory || o.sub_category || o.subCategory || ''))).length}
                 />
               )}
             </div>
 
             {otherActivityIncidents.length > 0 ? (
               <div style={{ marginTop: '1.5rem' }}>
-                <h4 style={{ marginBottom: '0.5rem', color: 'var(--text-primary)' }}>
-                  Non-Hardware Activity Logs & Requests
-                </h4>
+                <h4 style={{ marginBottom: '0.5rem', color: 'var(--text-primary)' }}>Non-Hardware Activity Logs &amp; Requests</h4>
                 <DataTable
                   columns={['display_reference', 'Location', 'Subject', 'SubCategory', 'DeviceName', 'DeviceSerial', 'DeviceType', 'Hostname', 'Status', 'RCA']}
-                  rows={otherActivityIncidents.map(i => ({
+                  rows={otherActivityIncidents.map((i) => ({
                     ...i,
-                    Location: (!i.Location || String(i.Location).trim() === '' || i.Location === 'Unknown') ? '—' : i.Location,
+                    Location: !i.Location || String(i.Location).trim() === '' || i.Location === 'Unknown' ? '—' : i.Location,
                     display_reference: i.display_reference
-                      ? (typeof i.display_reference === 'object' ? `${i.display_reference.type}: ${i.display_reference.value}` : String(i.display_reference))
-                      : (i.TicketNumber || i.IncidentNumber || i.IncidentID || '—')
+                      ? typeof i.display_reference === 'object'
+                        ? `${i.display_reference.type}: ${i.display_reference.value}`
+                        : String(i.display_reference)
+                      : i.TicketNumber || i.IncidentNumber || i.IncidentID || '—',
                   }))}
                 />
               </div>
@@ -1294,35 +1602,28 @@ function MainPortal() {
           </div>
         )}
 
-        {dashTab === 'reports' && activeClient?.id === 'client-mmtcpamp' && (
-          <ReportsView jobId={jobId} />
-        )}
+        {dashTab === 'reports' && activeClient?.id === 'client-mmtcpamp' && <ReportsView jobId={jobId ?? undefined} />}
       </div>
-
     );
   };
-
-  const reportSites = useMemo(() => 
-    (dashboardData?.siteSummary || [])
-      .map((s) => s.siteId)
-      .filter((s) => s && String(s).trim() && s !== 'Unknown' && s !== '-' && s !== '—'),
-    [dashboardData]
-  );
 
   if (!user) {
     return (
       <div className="app-container">
-        <div style={{ display: 'flex', alignItems: 'center',
-                      justifyContent: 'center', minHeight: '100vh',
-                      background: '#0f172a', color: '#94a3b8',
-                      fontSize: '0.95rem' }}>
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            minHeight: '100vh',
+            background: '#0f172a',
+            color: '#94a3b8',
+            fontSize: '0.95rem',
+          }}
+        >
           Please log in to continue…
         </div>
-        <LoginModal
-          isOpen={true}
-          onClose={() => {}}
-          requireLogin={true}
-        />
+        <LoginModal isOpen={true} onClose={() => {}} requireLogin={true} />
       </div>
     );
   }
@@ -1365,7 +1666,7 @@ function MainPortal() {
           {tab === 'overview' && (
             <ErrorBoundary>
               <OverviewDashboard
-                data={activeDashboardData}
+                data={activeDashboardData as unknown as OverviewDashboardProps['data']}
                 onNavigate={(t) => setTab(t)}
                 activeClientId={activeClient?.id || activeDashboardData?.clientId}
               />
@@ -1376,12 +1677,10 @@ function MainPortal() {
             <ErrorBoundary>
               {activeClient?.id === 'client-mmtcpamp' ? (
                 <div style={{ padding: '1.5rem', overflowY: 'auto', height: 'calc(100vh - 80px)' }}>
-                  <ReportsView jobId={jobId} />
+                  <ReportsView jobId={jobId ?? undefined} />
                 </div>
               ) : (
-                <div style={{ padding: '1.5rem', overflowY: 'auto', height: 'calc(100vh - 80px)' }}>
-                  {renderDashboard()}
-                </div>
+                <div style={{ padding: '1.5rem', overflowY: 'auto', height: 'calc(100vh - 80px)' }}>{renderDashboard()}</div>
               )}
             </ErrorBoundary>
           )}
@@ -1389,12 +1688,7 @@ function MainPortal() {
           {tab === 'insights' && (
             <ErrorBoundary>
               <div style={{ padding: '2rem', overflowY: 'auto', height: 'calc(100vh - 80px)' }}>
-                <EnterpriseInsightCard
-                  section="overview"
-                  activeTab="overview"
-                  activeDashboardData={activeDashboardData}
-                  selectedSite={selectedSite}
-                />
+                <EnterpriseInsightCard section="overview" activeTab="overview" activeDashboardData={activeDashboardData} selectedSite={selectedSite} />
               </div>
             </ErrorBoundary>
           )}
@@ -1403,9 +1697,13 @@ function MainPortal() {
             <ErrorBoundary>
               <div style={{ padding: '2rem', overflowY: 'auto', height: 'calc(100vh - 80px)' }}>
                 <SiteInspector
-                  data={activeDashboardData}
-                  selectedSite={selectedSite}
-                  onSelectSite={setSelectedSite}
+                  siteId={selectedSite}
+                  siteSummary={activeDashboardData?.siteSummary || []}
+                  devices={activeDashboardData?.devices || []}
+                  incidents={(activeDashboardData?.incidents || []) as unknown as SiteInspectorProps['incidents']}
+                  data={activeDashboardData as unknown as SiteInspectorProps['data']}
+                  lineage={activeDashboardData?.lineage}
+                  onClose={() => setSelectedSite('ALL')}
                 />
               </div>
             </ErrorBoundary>
@@ -1429,9 +1727,7 @@ function MainPortal() {
 
           {tab === 'sla' && (
             <ErrorBoundary>
-              <div style={{ padding: '1.5rem', overflowY: 'auto', height: 'calc(100vh - 80px)' }}>
-                {renderDashboard()}
-              </div>
+              <div style={{ padding: '1.5rem', overflowY: 'auto', height: 'calc(100vh - 80px)' }}>{renderDashboard()}</div>
             </ErrorBoundary>
           )}
 
@@ -1439,7 +1735,20 @@ function MainPortal() {
             <ErrorBoundary>
               <div style={{ padding: '1.5rem', overflowY: 'auto', height: 'calc(100vh - 80px)' }}>
                 {isLoading && dashboardData && (
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', padding: '0.75rem 1rem', background: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: '8px', marginBottom: '1rem', fontSize: '0.85rem', color: '#1d4ed8' }}>
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '0.75rem',
+                      padding: '0.75rem 1rem',
+                      background: '#eff6ff',
+                      border: '1px solid #bfdbfe',
+                      borderRadius: '8px',
+                      marginBottom: '1rem',
+                      fontSize: '0.85rem',
+                      color: '#1d4ed8',
+                    }}
+                  >
                     <div className="spinner" style={{ width: 18, height: 18, flexShrink: 0 }} aria-label="Refreshing dashboard" />
                     <span>Refreshing dashboard data...</span>
                   </div>
@@ -1526,11 +1835,7 @@ function MainPortal() {
       </div>
 
       <AIChatbot jobId={jobId} />
-      <LoginModal
-        isOpen={!user || isLoginOpen}
-        onClose={() => setIsLoginOpen(false)}
-        requireLogin={!user}
-      />
+      <LoginModal isOpen={!user || isLoginOpen} onClose={() => setIsLoginOpen(false)} requireLogin={!user} />
     </div>
   );
 }
