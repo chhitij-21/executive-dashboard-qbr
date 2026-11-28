@@ -108,18 +108,89 @@ describe('Phase 1 TypeScript + Zod Shared Contracts', () => {
     assert.equal(emptyName.success, false);
   });
 
-  it('coerces and bounds AuditQuerySchema query parameters', () => {
+  it('coerces and bounds AuditQuerySchema query parameters including empty UI filters', () => {
     const parsed = schemas.AuditQuerySchema.parse({
       severity: 'WARN',
       status: 'FAILURE',
       limit: '100',
       offset: '20',
+      userId: 'usr-admin',
+      eventType: '',
     });
     assert.equal(parsed.limit, 100);
     assert.equal(parsed.offset, 20);
+    assert.equal(parsed.userId, 'usr-admin');
+    assert.equal(parsed.eventType, undefined);
 
     const overLimit = schemas.AuditQuerySchema.safeParse({ limit: '1000' });
     assert.equal(overLimit.success, false);
+  });
+
+  it('validates AuthLoginSchema, AuthRevokeSchema, and WebhookConnectorUpdateSchema', () => {
+    assert.equal(schemas.AuthLoginSchema.safeParse({ email: 'a@b.com', password: 'secret' }).success, true);
+    assert.equal(schemas.AuthLoginSchema.safeParse({ email: 'a@b.com' }).success, false);
+
+    assert.equal(schemas.AuthRevokeSchema.safeParse({ userId: 'u-1' }).success, true);
+    assert.equal(schemas.AuthRevokeSchema.safeParse({}).success, false);
+
+    assert.equal(schemas.WebhookConnectorUpdateSchema.safeParse({ enabled: false, rotateSecret: true }).success, true);
+    assert.equal(schemas.WebhookConnectorUpdateSchema.safeParse({ name: '   ' }).success, false);
+  });
+
+  it('enforces Express Zod middleware on /api/v1 auth, audit, and connector endpoints', async () => {
+    process.env.NODE_ENV = 'test';
+    process.env.ALLOW_DEMO_ACCOUNTS = 'true';
+    const app = require('../index');
+    const server = await new Promise((resolve) => {
+      const s = app.listen(0, '127.0.0.1', () => resolve(s));
+    });
+    const baseUrl = `http://127.0.0.1:${server.address().port}`;
+
+    try {
+      if (typeof app.resetRateLimits === 'function') app.resetRateLimits();
+
+      const badLogin = await fetch(`${baseUrl}/api/v1/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: 'admin@portal.com' }),
+      });
+      assert.equal(badLogin.status, 400);
+      const badLoginBody = await badLogin.json();
+      assert.equal(badLoginBody.code, 'VALIDATION_ERROR');
+      assert.equal(badLoginBody.error, 'Email and password are required.');
+
+      const loginRes = await fetch(`${baseUrl}/api/v1/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: 'admin@portal.com',
+          password: process.env.ADMIN_PASSWORD || 'admin123',
+        }),
+      });
+      assert.equal(loginRes.status, 200);
+      const { token } = await loginRes.json();
+
+      const badAudit = await fetch(`${baseUrl}/api/v1/audit?severity=BOGUS`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      assert.equal(badAudit.status, 400);
+      const badAuditBody = await badAudit.json();
+      assert.equal(badAuditBody.code, 'VALIDATION_ERROR');
+
+      const badConnector = await fetch(`${baseUrl}/api/v1/connectors`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ clientId: 'client-jfl', provider: 'invalid_vendor', name: 'Bad' }),
+      });
+      assert.equal(badConnector.status, 400);
+      const badConnectorBody = await badConnector.json();
+      assert.equal(badConnectorBody.code, 'VALIDATION_ERROR');
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
   });
 
   it('ensures migrated TS/TSX frontend files have no legacy JS/JSX shadow files', () => {
@@ -130,6 +201,10 @@ describe('Phase 1 TypeScript + Zod Shared Contracts', () => {
       ['frontend/src/main.tsx', 'frontend/src/main.jsx'],
       ['frontend/src/components/AuditLogsPanel.tsx', 'frontend/src/components/AuditLogsPanel.jsx'],
       ['frontend/src/components/ConnectorsPanel.tsx', 'frontend/src/components/ConnectorsPanel.jsx'],
+      ['frontend/src/components/KpiCard.tsx', 'frontend/src/components/KpiCard.jsx'],
+      ['frontend/src/components/Topbar.tsx', 'frontend/src/components/Topbar.jsx'],
+      ['frontend/src/components/Sidebar.tsx', 'frontend/src/components/Sidebar.jsx'],
+      ['frontend/src/components/TicketsDetailPage.tsx', 'frontend/src/components/TicketsDetailPage.jsx'],
     ];
 
     for (const [tsRel, legacyRel] of pairs) {

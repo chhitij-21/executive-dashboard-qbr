@@ -10,7 +10,7 @@
     "dev": "node --env-file-if-exists=.env --watch --watch-path=backend backend/index.js",
     "dev:backend": "node --watch --watch-path=backend backend/index.js",
     "dev:frontend": "npx vite --config frontend/vite.config.js",
-    "build": "npm install --prefer-offline && cd backend && npm install --prefer-offline && cd .. && cd frontend && npm install --include=dev --prefer-offline && npm run build",
+    "build": "npm install --prefer-offline && cd backend && npm install --prefer-offline && cd .. && cd frontend && npm install --include=dev --prefer-offline && npm run build && npx tsc -p ../tsconfig.shared.json",
     "build:shared": "tsc -p tsconfig.shared.json",
     "typecheck": "npm run build:shared && npm --prefix frontend run typecheck && tsc -p backend/tsconfig.json --noEmit",
     "start": "node --env-file-if-exists=.env backend/index.js",

@@ -10,6 +10,7 @@ const clientService = require('../../services/clientService');
 const auditService = require('../../services/auditService');
 const { detectAnomalies } = require('../../services/validators/anomalyDetector');
 const { requireAuth, requireAdmin, requireClientAccess } = require('../../middleware/auth');
+const { validateBody } = require('../../middleware/zodValidate');
 
 const extractClientId = (req) =>
   req.body?.clientId ||
@@ -32,10 +33,16 @@ router.get(['/connectors', '/api/connectors'], requireAuth, requireClientAccess(
 });
 
 // ── Create Connector (Admin Only, Tenant-Scoped) ────────────────────────────
-router.post(['/connectors', '/api/connectors'], requireAuth, requireAdmin, requireClientAccess(extractClientId), async (req, res) => {
-  try {
-    const tenantId = req.targetClientId;
-    const { provider, name, sharedSecret, webhookSecret } = req.body || {};
+router.post(
+  ['/connectors', '/api/connectors'],
+  requireAuth,
+  requireAdmin,
+  requireClientAccess(extractClientId),
+  validateBody('WebhookConnectorCreateSchema'),
+  async (req, res) => {
+    try {
+      const tenantId = req.targetClientId;
+      const { provider, name, sharedSecret, webhookSecret } = req.validatedBody || req.body || {};
     const connector = await connectorService.createConnector({
       tenantId,
       provider,
@@ -69,22 +76,28 @@ router.post(['/connectors', '/api/connectors'], requireAuth, requireAdmin, requi
 });
 
 // ── Update / Toggle / Rotate Secret on Connector (Admin Only) ───────────────
-router.patch(['/connectors/:connectorId', '/api/connectors/:connectorId'], requireAuth, requireAdmin, async (req, res) => {
-  try {
-    const existing = await connectorService.getConnectorById(req.params.connectorId);
-    if (!existing) {
-      return res.status(404).json({ success: false, error: 'Connector not found', code: 'CONNECTOR_NOT_FOUND' });
-    }
-
-    const explicitClient = req.body?.clientId || req.query?.clientId || req.headers['x-client-id'];
-    if (explicitClient) {
-      const canonical = clientService.resolveCanonicalClientId(explicitClient);
-      if (canonical && canonical !== existing.tenantId) {
-        return res.status(403).json({ success: false, error: 'Connector does not belong to specified tenant', code: 'CUSTOMER_ISOLATION_VIOLATION' });
+router.patch(
+  ['/connectors/:connectorId', '/api/connectors/:connectorId'],
+  requireAuth,
+  requireAdmin,
+  validateBody('WebhookConnectorUpdateSchema'),
+  async (req, res) => {
+    try {
+      const existing = await connectorService.getConnectorById(req.params.connectorId);
+      if (!existing) {
+        return res.status(404).json({ success: false, error: 'Connector not found', code: 'CONNECTOR_NOT_FOUND' });
       }
-    }
 
-    const { enabled, name, rotateSecret, sharedSecret } = req.body || {};
+      const body = req.validatedBody || req.body || {};
+      const explicitClient = body.clientId || req.query?.clientId || req.headers['x-client-id'];
+      if (explicitClient) {
+        const canonical = clientService.resolveCanonicalClientId(explicitClient);
+        if (canonical && canonical !== existing.tenantId) {
+          return res.status(403).json({ success: false, error: 'Connector does not belong to specified tenant', code: 'CUSTOMER_ISOLATION_VIOLATION' });
+        }
+      }
+
+      const { enabled, name, rotateSecret, sharedSecret } = body;
     const updated = await connectorService.updateConnector(existing.id, existing.tenantId, {
       enabled,
       name,

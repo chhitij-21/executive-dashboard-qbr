@@ -11,13 +11,28 @@ import {
   ShieldCheck,
   Plug,
   BookOpen,
-  ExternalLink
+  ExternalLink,
+  type LucideIcon,
 } from 'lucide-react';
 import { API_BASE_URL } from '../config/api';
+import type { ClientTenant } from '../../../shared/types/qbr';
 
-export default function Sidebar({ activeTab, onTabChange, onSelectTab }) {
-  const { activeClient } = useAuth();
-  const handleSelect = (id) => {
+export interface SidebarProps {
+  activeTab: string;
+  onTabChange?: (tabId: string) => void;
+  onSelectTab?: (tabId: string) => void;
+}
+
+interface NavItem {
+  id: string;
+  label: string;
+  icon: LucideIcon;
+}
+
+export default function Sidebar({ activeTab, onTabChange, onSelectTab }: SidebarProps) {
+  const { activeClient } = useAuth() as { activeClient?: ClientTenant | null };
+
+  const handleSelect = (id: string) => {
     if (typeof onTabChange === 'function') {
       onTabChange(id);
     }
@@ -26,7 +41,7 @@ export default function Sidebar({ activeTab, onTabChange, onSelectTab }) {
     }
   };
 
-  const navItems = [
+  const navItems: NavItem[] = [
     { id: 'overview', label: 'Overview', icon: Home },
     { id: 'upload', label: 'Upload Data', icon: UploadCloud },
     { id: 'history', label: 'Report History', icon: Clock },
@@ -51,7 +66,7 @@ export default function Sidebar({ activeTab, onTabChange, onSelectTab }) {
         color: '#ffffff',
         flexShrink: 0,
         height: '100vh',
-        borderRight: '1px solid #1e293b'
+        borderRight: '1px solid #1e293b',
       }}
     >
       {/* Top Header / Logo Area */}
@@ -63,7 +78,7 @@ export default function Sidebar({ activeTab, onTabChange, onSelectTab }) {
             display: 'flex',
             alignItems: 'center',
             padding: '0 1.5rem',
-            borderBottom: '1px solid #1e293b'
+            borderBottom: '1px solid #1e293b',
           }}
         >
           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.2rem' }}>
@@ -74,7 +89,7 @@ export default function Sidebar({ activeTab, onTabChange, onSelectTab }) {
                   height: '10px',
                   borderRadius: '50%',
                   backgroundColor: activeClient?.branding?.primaryColor || '#3b82f6',
-                  boxShadow: `0 0 10px ${activeClient?.branding?.primaryColor || '#3b82f6'}`
+                  boxShadow: `0 0 10px ${activeClient?.branding?.primaryColor || '#3b82f6'}`,
                 }}
               />
               <span style={{ fontSize: '1.1rem' }}>
@@ -82,7 +97,16 @@ export default function Sidebar({ activeTab, onTabChange, onSelectTab }) {
               </span>
               <h1
                 className="font-bold text-lg leading-tight tracking-tight text-white m-0"
-                style={{ fontSize: '1rem', fontWeight: 700, margin: 0, color: '#ffffff', maxWidth: '170px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}
+                style={{
+                  fontSize: '1rem',
+                  fontWeight: 700,
+                  margin: 0,
+                  color: '#ffffff',
+                  maxWidth: '170px',
+                  whiteSpace: 'nowrap',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                }}
                 title={activeClient?.name || 'Proactive Reports'}
               >
                 {activeClient?.name ? activeClient.name.replace(/\s*\(.*\)/, '') : 'Proactive Reports'}
@@ -131,14 +155,14 @@ export default function Sidebar({ activeTab, onTabChange, onSelectTab }) {
                   color: isActive ? '#ffffff' : '#cbd5e1',
                   borderLeft: isActive ? '4px solid #60a5fa' : '4px solid transparent',
                   fontWeight: isActive ? 600 : 400,
-                  transition: 'background-color 0.15s ease, color 0.15s ease'
+                  transition: 'background-color 0.15s ease, color 0.15s ease',
                 }}
               >
                 <Icon
                   size={18}
                   style={{
                     color: isActive ? '#ffffff' : '#94a3b8',
-                    flexShrink: 0
+                    flexShrink: 0,
                   }}
                 />
                 <span>{item.label}</span>

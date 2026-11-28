@@ -3,6 +3,9 @@
 
 import { z } from 'zod';
 
+const emptyToUndefined = <T extends z.ZodTypeAny>(schema: T) =>
+  z.preprocess((val) => (val === '' ? undefined : val), schema.optional());
+
 export const SeverityEnum = z.enum(['CRITICAL', 'HIGH', 'MEDIUM', 'LOW']);
 export const AuditSeverityEnum = z.enum(['INFO', 'WARN', 'CRITICAL']);
 export const ConnectorProviderEnum = z.enum(['meraki', 'catalyst_center', 'generic']);
@@ -46,25 +49,53 @@ export const ImpactWeightedRcaSchema = z.object({
 });
 
 export const WebhookConnectorCreateSchema = z.object({
-  clientId: z.string().min(1).optional(),
+  clientId: emptyToUndefined(z.string().min(1)),
+  tenantId: emptyToUndefined(z.string().min(1)),
   provider: ConnectorProviderEnum,
   name: z.string().trim().min(1, 'Connector name is required').max(120),
-  sharedSecret: z.string().min(8).max(256).optional(),
+  sharedSecret: emptyToUndefined(z.string().min(1).max(256)),
+  webhookSecret: emptyToUndefined(z.string().min(8).max(256)),
+});
+
+export const WebhookConnectorUpdateSchema = z.object({
+  clientId: emptyToUndefined(z.string().min(1)),
+  enabled: z.boolean().optional(),
+  name: emptyToUndefined(z.string().trim().min(1, 'Connector name cannot be empty').max(120)),
+  rotateSecret: z.boolean().optional(),
+  sharedSecret: emptyToUndefined(z.string().max(256)),
 });
 
 export const AuditQuerySchema = z.object({
-  tenantId: z.string().optional(),
-  eventType: z.string().optional(),
-  severity: AuditSeverityEnum.optional(),
-  action: z.string().optional(),
-  status: z.enum(['SUCCESS', 'FAILURE']).optional(),
-  startDate: z.string().optional(),
-  endDate: z.string().optional(),
-  limit: z.coerce.number().int().min(1).max(500).optional(),
-  offset: z.coerce.number().int().min(0).optional(),
+  tenantId: emptyToUndefined(z.string().min(1)),
+  eventType: emptyToUndefined(z.string().min(1)),
+  severity: emptyToUndefined(AuditSeverityEnum),
+  userId: emptyToUndefined(z.string().min(1)),
+  action: emptyToUndefined(z.string().min(1)),
+  status: emptyToUndefined(z.enum(['SUCCESS', 'FAILURE'])),
+  startDate: emptyToUndefined(z.string().min(1)),
+  endDate: emptyToUndefined(z.string().min(1)),
+  limit: z.preprocess((v) => (v === '' ? undefined : v), z.coerce.number().int().min(1).max(500).optional()),
+  offset: z.preprocess((v) => (v === '' ? undefined : v), z.coerce.number().int().min(0).optional()),
 });
+
+export const AuthLoginSchema = z.object({
+  email: z.string({ message: 'Email and password are required.' }).trim().min(1, 'Email and password are required.'),
+  password: z.string({ message: 'Email and password are required.' }).min(1, 'Email and password are required.'),
+});
+
+export const AuthRevokeSchema = z
+  .object({
+    userId: emptyToUndefined(z.string().min(1)),
+    jti: emptyToUndefined(z.string().min(1)),
+  })
+  .refine((val) => Boolean(val.userId || val.jti), {
+    message: 'Either userId or jti is required for revocation.',
+  });
 
 export type ValidatedAnomaly = z.infer<typeof AnomalySchema>;
 export type ValidatedConnectorCreate = z.infer<typeof WebhookConnectorCreateSchema>;
+export type ValidatedConnectorUpdate = z.infer<typeof WebhookConnectorUpdateSchema>;
 export type ValidatedAuditQuery = z.infer<typeof AuditQuerySchema>;
 export type ValidatedDateRange = z.infer<typeof DateRangeSchema>;
+export type ValidatedAuthLogin = z.infer<typeof AuthLoginSchema>;
+export type ValidatedAuthRevoke = z.infer<typeof AuthRevokeSchema>;

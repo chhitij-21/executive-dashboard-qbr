@@ -11,16 +11,14 @@ const clientService = require('../../services/clientService');
 const historyService = require('../../services/historyService');
 const jobs = require('../../services/jobCache');
 const { handleAutoAuthRoute, requireAuth, requireAdmin } = require('../../middleware/auth');
+const { validateBody } = require('../../middleware/zodValidate');
 
 // ── Auto-Auth Route (for dev/automation) ────────────────────────────────────
 router.get(['/auth/auto', '/api/auth/auto'], handleAutoAuthRoute);
 
 // ── Login Route ─────────────────────────────────────────────────────────────
-router.post(['/auth/login', '/api/auth/login'], async (req, res) => {
-  const { email, password } = req.body || {};
-  if (!email || !password || typeof email !== 'string' || typeof password !== 'string') {
-    return res.status(400).json({ error: 'Email and password are required.' });
-  }
+router.post(['/auth/login', '/api/auth/login'], validateBody('AuthLoginSchema'), async (req, res) => {
+  const { email, password } = req.validatedBody || req.body || {};
 
   const ip = req.headers['x-forwarded-for'] || req.ip || req.connection?.remoteAddress || '127.0.0.1';
   const username = email.trim().toLowerCase();
@@ -104,12 +102,14 @@ router.post(['/auth/logout', '/api/auth/logout'], async (req, res) => {
 });
 
 // ── Admin-only Revocation ───────────────────────────────────────────────────
-router.post(['/auth/revoke', '/api/auth/revoke'], requireAuth, requireAdmin, async (req, res) => {
-  try {
-    const { userId, jti } = req.body || {};
-    if (!userId && !jti) {
-      return res.status(400).json({ error: 'Either userId or jti is required for revocation.', code: 'MISSING_REVOCATION_TARGET' });
-    }
+router.post(
+  ['/auth/revoke', '/api/auth/revoke'],
+  requireAuth,
+  requireAdmin,
+  validateBody('AuthRevokeSchema', { errorCode: 'MISSING_REVOCATION_TARGET' }),
+  async (req, res) => {
+    try {
+      const { userId, jti } = req.validatedBody || req.body || {};
     if (userId) {
       await authService.revokeAllUserTokens(userId);
     }
