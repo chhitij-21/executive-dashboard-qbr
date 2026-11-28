@@ -1,7 +1,69 @@
 import React from 'react';
-import { X, TrendingUp, TrendingDown, Minus, AlertCircle, CheckCircle, BarChart3 } from 'lucide-react';
+import { X, TrendingUp, TrendingDown, Minus, AlertCircle, BarChart3 } from 'lucide-react';
 
-export default function QoQCompareModal({ isOpen, onClose, comparison, qoqData, currentPeriod, clientName }) {
+interface QoQKpiMetric {
+  current?: number | string;
+  prior?: number | string;
+  formattedDelta?: string;
+  direction?: 'improved' | 'degraded' | 'neutral' | string;
+}
+
+interface QoQSiteComparisonRow {
+  siteId?: string;
+  isNewSite?: boolean;
+  priorUptime?: number | string;
+  currentUptime?: number | string;
+  uptimeDelta: number;
+  incidentDelta: number;
+  status?: 'improved' | 'degraded' | string;
+  narrative?: string;
+}
+
+interface QoQRcaShiftRow {
+  normalizedCategory?: string;
+  category?: string;
+  priorCount?: number;
+  currentCount?: number;
+  delta: number;
+  direction?: 'improved' | 'degraded' | string;
+  changeLabel?: string;
+  isNewOccurrence?: boolean;
+}
+
+export interface QoQComparisonData {
+  is_standard_quarter?: boolean;
+  has_prior_quarter?: boolean;
+  qoq_disabled_reason?: string | null;
+  currentPeriod?: string;
+  priorPeriod?: string;
+  kpis?: {
+    overallUptime?: QoQKpiMetric;
+    jflUptime?: QoQKpiMetric;
+    proactiveUptime?: QoQKpiMetric;
+    totalIncidents?: QoQKpiMetric;
+    slaCompliance?: QoQKpiMetric;
+    healthScore?: QoQKpiMetric;
+  };
+  siteComparisons?: Record<string, QoQSiteComparisonRow>;
+  rcaShifts?: QoQRcaShiftRow[];
+}
+
+export interface QoQCompareModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  comparison?: QoQComparisonData | null;
+  qoqData?: QoQComparisonData | null;
+  currentPeriod?: string;
+  clientName?: string;
+}
+
+export default function QoQCompareModal({
+  isOpen,
+  onClose,
+  comparison,
+  qoqData,
+  clientName,
+}: QoQCompareModalProps) {
   if (!isOpen) return null;
 
   const comp = comparison || qoqData;
@@ -43,7 +105,16 @@ export default function QoQCompareModal({ isOpen, onClose, comparison, qoqData, 
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '1.25rem', borderBottom: '1px solid #e2e8f0', paddingBottom: '0.85rem' }}>
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'flex-start',
+            marginBottom: '1.25rem',
+            borderBottom: '1px solid #e2e8f0',
+            paddingBottom: '0.85rem',
+          }}
+        >
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
               <BarChart3 size={22} color="#2563eb" />
@@ -54,7 +125,9 @@ export default function QoQCompareModal({ isOpen, onClose, comparison, qoqData, 
             <p style={{ margin: '0.25rem 0 0', fontSize: '0.85rem', color: '#64748b' }}>
               {clientName ? `${clientName} · ` : ''}
               {hasPrior
-                ? `Comparing ${comparison?.currentPeriod || 'Current Quarter'} against ${comparison?.priorPeriod || 'Preceding Quarter'}`
+                ? `Comparing ${comp?.currentPeriod || 'Current Quarter'} against ${
+                    comp?.priorPeriod || 'Preceding Quarter'
+                  }`
                 : 'Quarterly Comparative Analysis'}
             </p>
           </div>
@@ -76,24 +149,52 @@ export default function QoQCompareModal({ isOpen, onClose, comparison, qoqData, 
 
         {/* Informational or Empty State for Non-Standard / No Prior */}
         {!isStandard && (
-          <div style={{ padding: '1.25rem', backgroundColor: '#fef2f2', border: '1px solid #fecaca', borderRadius: '8px', marginBottom: '1.5rem', display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
+          <div
+            style={{
+              padding: '1.25rem',
+              backgroundColor: '#fef2f2',
+              border: '1px solid #fecaca',
+              borderRadius: '8px',
+              marginBottom: '1.5rem',
+              display: 'flex',
+              gap: '0.75rem',
+              alignItems: 'center',
+            }}
+          >
             <AlertCircle color="#dc2626" size={24} />
             <div>
-              <h4 style={{ margin: 0, fontSize: '0.95rem', color: '#991b1b', fontWeight: 600 }}>Standard Quarterly Period Required</h4>
+              <h4 style={{ margin: 0, fontSize: '0.95rem', color: '#991b1b', fontWeight: 600 }}>
+                Standard Quarterly Period Required
+              </h4>
               <p style={{ margin: '0.2rem 0 0', fontSize: '0.85rem', color: '#b91c1c' }}>
-                {comparison?.qoq_disabled_reason || 'QoQ comparison is strictly available for standard quarterly periods (Q1, Q2, Q3, Q4). Custom or single-month date ranges cannot be compared.'}
+                {comp?.qoq_disabled_reason ||
+                  'QoQ comparison is strictly available for standard quarterly periods (Q1, Q2, Q3, Q4). Custom or single-month date ranges cannot be compared.'}
               </p>
             </div>
           </div>
         )}
 
         {isStandard && !hasPrior && (
-          <div style={{ padding: '1.25rem', backgroundColor: '#f0f9ff', border: '1px solid #bae6fd', borderRadius: '8px', marginBottom: '1.5rem', display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
+          <div
+            style={{
+              padding: '1.25rem',
+              backgroundColor: '#f0f9ff',
+              border: '1px solid #bae6fd',
+              borderRadius: '8px',
+              marginBottom: '1.5rem',
+              display: 'flex',
+              gap: '0.75rem',
+              alignItems: 'center',
+            }}
+          >
             <AlertCircle color="#0284c7" size={24} />
             <div>
-              <h4 style={{ margin: 0, fontSize: '0.95rem', color: '#075985', fontWeight: 600 }}>Initial QBR Dataset</h4>
+              <h4 style={{ margin: 0, fontSize: '0.95rem', color: '#075985', fontWeight: 600 }}>
+                Initial QBR Dataset
+              </h4>
               <p style={{ margin: '0.2rem 0 0', fontSize: '0.85rem', color: '#0369a1' }}>
-                {comparison?.qoq_disabled_reason || 'No previous quarterly data is available on record for this customer. This report serves as your baseline performance quarter.'}
+                {comp?.qoq_disabled_reason ||
+                  'No previous quarterly data is available on record for this customer. This report serves as your baseline performance quarter.'}
               </p>
             </div>
           </div>
@@ -103,7 +204,14 @@ export default function QoQCompareModal({ isOpen, onClose, comparison, qoqData, 
         {isStandard && hasPrior && kpis && (
           <>
             {/* KPI Delta Cards Grid */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '0.85rem', marginBottom: '1.5rem' }}>
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
+                gap: '0.85rem',
+                marginBottom: '1.5rem',
+              }}
+            >
               {[
                 { title: 'Overall Uptime', kpi: kpis.overallUptime, unit: '%' },
                 { title: 'JFL Switch Uptime', kpi: kpis.jflUptime, unit: '%' },
@@ -119,11 +227,22 @@ export default function QoQCompareModal({ isOpen, onClose, comparison, qoqData, 
                 const badgeBg = isImproved ? '#dcfce7' : isDegraded ? '#fee2e2' : '#f1f5f9';
 
                 return (
-                  <div key={title} style={{ padding: '1rem', backgroundColor: '#f8fafc', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
-                    <div style={{ fontSize: '0.8rem', color: '#64748b', fontWeight: 600, marginBottom: '0.35rem' }}>{title}</div>
+                  <div
+                    key={title}
+                    style={{
+                      padding: '1rem',
+                      backgroundColor: '#f8fafc',
+                      borderRadius: '8px',
+                      border: '1px solid #e2e8f0',
+                    }}
+                  >
+                    <div style={{ fontSize: '0.8rem', color: '#64748b', fontWeight: 600, marginBottom: '0.35rem' }}>
+                      {title}
+                    </div>
                     <div style={{ display: 'flex', alignItems: 'baseline', gap: '0.5rem' }}>
                       <span style={{ fontSize: '1.35rem', fontWeight: 700, color: '#0f172a' }}>
-                        {kpi.current}{unit}
+                        {kpi.current}
+                        {unit}
                       </span>
                       <span
                         style={{
@@ -139,11 +258,13 @@ export default function QoQCompareModal({ isOpen, onClose, comparison, qoqData, 
                         }}
                       >
                         {isImproved ? <TrendingUp size={12} /> : isDegraded ? <TrendingDown size={12} /> : <Minus size={12} />}
-                        {kpi.formattedDelta}{unit}
+                        {kpi.formattedDelta}
+                        {unit}
                       </span>
                     </div>
                     <div style={{ fontSize: '0.72rem', color: '#94a3b8', marginTop: '0.35rem' }}>
-                      Prior: {kpi.prior}{unit}
+                      Prior: {kpi.prior}
+                      {unit}
                     </div>
                   </div>
                 );
@@ -158,7 +279,14 @@ export default function QoQCompareModal({ isOpen, onClose, comparison, qoqData, 
               <div style={{ overflowX: 'auto', border: '1px solid #e2e8f0', borderRadius: '8px' }}>
                 <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem' }}>
                   <thead>
-                    <tr style={{ backgroundColor: '#f1f5f9', color: '#475569', textAlign: 'left', borderBottom: '1px solid #cbd5e1' }}>
+                    <tr
+                      style={{
+                        backgroundColor: '#f1f5f9',
+                        color: '#475569',
+                        textAlign: 'left',
+                        borderBottom: '1px solid #cbd5e1',
+                      }}
+                    >
                       <th style={{ padding: '0.55rem 0.75rem' }}>Site</th>
                       <th style={{ padding: '0.55rem 0.75rem' }}>Prior Uptime</th>
                       <th style={{ padding: '0.55rem 0.75rem' }}>Current Uptime</th>
@@ -176,10 +304,20 @@ export default function QoQCompareModal({ isOpen, onClose, comparison, qoqData, 
                       const dSign = s.uptimeDelta > 0 ? '+' : '';
 
                       return (
-                        <tr key={s.siteId || idx} style={{ borderBottom: '1px solid #f1f5f9', backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
+                        <tr
+                          key={s.siteId || idx}
+                          style={{
+                            borderBottom: '1px solid #f1f5f9',
+                            backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc',
+                          }}
+                        >
                           <td style={{ padding: '0.55rem 0.75rem', fontWeight: 600, color: '#1e293b' }}>{s.siteId}</td>
-                          <td style={{ padding: '0.55rem 0.75rem', color: '#64748b' }}>{s.isNewSite ? 'N/A' : `${s.priorUptime}%`}</td>
-                          <td style={{ padding: '0.55rem 0.75rem', fontWeight: 600, color: '#0f172a' }}>{s.currentUptime}%</td>
+                          <td style={{ padding: '0.55rem 0.75rem', color: '#64748b' }}>
+                            {s.isNewSite ? 'N/A' : `${s.priorUptime}%`}
+                          </td>
+                          <td style={{ padding: '0.55rem 0.75rem', fontWeight: 600, color: '#0f172a' }}>
+                            {s.currentUptime}%
+                          </td>
                           <td style={{ padding: '0.55rem 0.75rem', fontWeight: 700, color: statusColor }}>
                             {s.isNewSite ? 'New Site' : `${dSign}${s.uptimeDelta}%`}
                           </td>
@@ -187,7 +325,14 @@ export default function QoQCompareModal({ isOpen, onClose, comparison, qoqData, 
                             {s.isNewSite ? 'N/A' : `${s.incidentDelta > 0 ? '+' : ''}${s.incidentDelta}`}
                           </td>
                           <td style={{ padding: '0.55rem 0.75rem' }}>
-                            <span style={{ fontSize: '0.72rem', fontWeight: 700, color: statusColor, textTransform: 'uppercase' }}>
+                            <span
+                              style={{
+                                fontSize: '0.72rem',
+                                fontWeight: 700,
+                                color: statusColor,
+                                textTransform: 'uppercase',
+                              }}
+                            >
                               {s.status}
                             </span>
                           </td>
@@ -208,14 +353,32 @@ export default function QoQCompareModal({ isOpen, onClose, comparison, qoqData, 
                 Root Cause Analysis (RCA) Category Shifts
               </h3>
               {rcaShifts.length === 0 ? (
-                <div style={{ padding: '1rem', backgroundColor: '#f8fafc', border: '1px dashed #cbd5e1', borderRadius: '8px', textAlign: 'center', color: '#64748b', fontSize: '0.85rem' }}>
-                  No significant RCA shifts detected between {comparison.priorPeriod} and {comparison.currentPeriod}. Root cause distribution remained consistent.
+                <div
+                  style={{
+                    padding: '1rem',
+                    backgroundColor: '#f8fafc',
+                    border: '1px dashed #cbd5e1',
+                    borderRadius: '8px',
+                    textAlign: 'center',
+                    color: '#64748b',
+                    fontSize: '0.85rem',
+                  }}
+                >
+                  No significant RCA shifts detected between {comp?.priorPeriod || 'Prior Quarter'} and{' '}
+                  {comp?.currentPeriod || 'Current Quarter'}. Root cause distribution remained consistent.
                 </div>
               ) : (
                 <div style={{ overflowX: 'auto', border: '1px solid #e2e8f0', borderRadius: '8px' }}>
                   <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem' }}>
                     <thead>
-                      <tr style={{ backgroundColor: '#f1f5f9', color: '#475569', textAlign: 'left', borderBottom: '1px solid #cbd5e1' }}>
+                      <tr
+                        style={{
+                          backgroundColor: '#f1f5f9',
+                          color: '#475569',
+                          textAlign: 'left',
+                          borderBottom: '1px solid #cbd5e1',
+                        }}
+                      >
                         <th style={{ padding: '0.55rem 0.75rem' }}>Failure Category</th>
                         <th style={{ padding: '0.55rem 0.75rem' }}>Prior Incidents</th>
                         <th style={{ padding: '0.55rem 0.75rem' }}>Current Incidents</th>
@@ -232,10 +395,20 @@ export default function QoQCompareModal({ isOpen, onClose, comparison, qoqData, 
                         const shiftBg = isImproved ? '#dcfce7' : isDegraded ? '#fee2e2' : '#f1f5f9';
 
                         return (
-                          <tr key={shift.normalizedCategory || idx} style={{ borderBottom: '1px solid #f1f5f9', backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
-                            <td style={{ padding: '0.55rem 0.75rem', fontWeight: 600, color: '#1e293b' }}>{shift.category}</td>
+                          <tr
+                            key={shift.normalizedCategory || idx}
+                            style={{
+                              borderBottom: '1px solid #f1f5f9',
+                              backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc',
+                            }}
+                          >
+                            <td style={{ padding: '0.55rem 0.75rem', fontWeight: 600, color: '#1e293b' }}>
+                              {shift.category}
+                            </td>
                             <td style={{ padding: '0.55rem 0.75rem', color: '#64748b' }}>{shift.priorCount}</td>
-                            <td style={{ padding: '0.55rem 0.75rem', fontWeight: 600, color: '#0f172a' }}>{shift.currentCount}</td>
+                            <td style={{ padding: '0.55rem 0.75rem', fontWeight: 600, color: '#0f172a' }}>
+                              {shift.currentCount}
+                            </td>
                             <td style={{ padding: '0.55rem 0.75rem', fontWeight: 700, color: shiftColor }}>
                               {shift.delta > 0 ? `+${shift.delta}` : shift.delta}
                             </td>
@@ -253,7 +426,13 @@ export default function QoQCompareModal({ isOpen, onClose, comparison, qoqData, 
                                   gap: '2px',
                                 }}
                               >
-                                {isImproved ? <TrendingDown size={11} /> : isDegraded ? <TrendingUp size={11} /> : <Minus size={11} />}
+                                {isImproved ? (
+                                  <TrendingDown size={11} />
+                                ) : isDegraded ? (
+                                  <TrendingUp size={11} />
+                                ) : (
+                                  <Minus size={11} />
+                                )}
                                 {shift.changeLabel}
                               </span>
                             </td>
@@ -261,10 +440,10 @@ export default function QoQCompareModal({ isOpen, onClose, comparison, qoqData, 
                               {shift.isNewOccurrence
                                 ? 'New incident driver emerged this quarter'
                                 : shift.delta < 0
-                                ? 'Failure volume reduced vs prior quarter'
-                                : shift.delta > 0
-                                ? 'Failure escalation — requires operational review'
-                                : 'Consistent volume'}
+                                  ? 'Failure volume reduced vs prior quarter'
+                                  : shift.delta > 0
+                                    ? 'Failure escalation — requires operational review'
+                                    : 'Consistent volume'}
                             </td>
                           </tr>
                         );
@@ -278,7 +457,15 @@ export default function QoQCompareModal({ isOpen, onClose, comparison, qoqData, 
         )}
 
         {/* Footer */}
-        <div style={{ marginTop: '1.5rem', display: 'flex', justifyContent: 'flex-end', borderTop: '1px solid #e2e8f0', paddingTop: '1rem' }}>
+        <div
+          style={{
+            marginTop: '1.5rem',
+            display: 'flex',
+            justifyContent: 'flex-end',
+            borderTop: '1px solid #e2e8f0',
+            paddingTop: '1rem',
+          }}
+        >
           <button
             onClick={onClose}
             className="btn-primary"

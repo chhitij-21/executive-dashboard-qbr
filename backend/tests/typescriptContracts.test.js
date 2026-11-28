@@ -229,6 +229,7 @@ describe('Phase 1 TypeScript + Zod Shared Contracts', () => {
       ['frontend/src/main.tsx', 'frontend/src/main.jsx'],
       ['frontend/src/context/AuthContext.tsx', 'frontend/src/context/AuthContext.jsx'],
       ['frontend/src/hooks/useTheme.ts', 'frontend/src/hooks/useTheme.js'],
+      ['frontend/src/hooks/useKeyboardShortcuts.ts', 'frontend/src/hooks/useKeyboardShortcuts.js'],
       ['frontend/src/utils/siteUtils.ts', 'frontend/src/utils/siteUtils.js'],
       ['frontend/src/utils/aiSummaryGenerator.ts', 'frontend/src/utils/aiSummaryGenerator.js'],
       ['frontend/src/utils/filterDashboardBySite.ts', 'frontend/src/utils/filterDashboardBySite.js'],
@@ -251,6 +252,10 @@ describe('Phase 1 TypeScript + Zod Shared Contracts', () => {
       ['frontend/src/components/NotificationBell.tsx', 'frontend/src/components/NotificationBell.jsx'],
       ['frontend/src/components/Navbar.tsx', 'frontend/src/components/Navbar.jsx'],
       ['frontend/src/components/AISummaryPanel.tsx', 'frontend/src/components/AISummaryPanel.jsx'],
+      ['frontend/src/components/ChartsSection.tsx', 'frontend/src/components/ChartsSection.jsx'],
+      ['frontend/src/components/QoQCompareModal.tsx', 'frontend/src/components/QoQCompareModal.jsx'],
+      ['frontend/src/components/ReportsView.tsx', 'frontend/src/components/ReportsView.jsx'],
+      ['frontend/src/components/EnterpriseInsightCard.tsx', 'frontend/src/components/EnterpriseInsightCard.jsx'],
     ];
 
     for (const [tsRel, legacyRel] of pairs) {

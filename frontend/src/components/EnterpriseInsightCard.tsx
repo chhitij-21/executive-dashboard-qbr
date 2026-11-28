@@ -1,4 +1,4 @@
-// frontend/src/components/EnterpriseInsightCard.jsx
+// frontend/src/components/EnterpriseInsightCard.tsx
 // Enterprise Executive Intelligence Briefing (Virtual CTO AI) Component
 // Provides executive summary, business risks, and actionable recommendations.
 
@@ -7,48 +7,90 @@ import { ShieldCheck, AlertTriangle, CheckCircle2, RefreshCw } from 'lucide-reac
 import { API_BASE_URL } from '../config/api';
 import { useAuth } from '../context/AuthContext';
 import { generateAISummary } from '../utils/aiSummaryGenerator';
+import type { QbrData } from '../../../shared/types/qbr';
 
-/**
- * Derives instantaneous client-side fallback insights so the card renders
- * immediately with zero delay or flicker.
- */
-function getClientFallbackInsights(section, data, selectedSite) {
+interface InsightIncidentRow {
+  Priority?: string;
+  Severity?: string;
+}
+
+interface ExtendedInsightQbrData extends QbrData {
+  slaAnalytics?: { slaTarget?: number; [key: string]: unknown };
+}
+
+interface InsightPayload {
+  executive_summary: string;
+  business_risks: string[];
+  action_items: string[];
+}
+
+export interface EnterpriseInsightCardProps {
+  section?: string;
+  activeTab?: string;
+  data?: ExtendedInsightQbrData | null;
+  activeDashboardData?: ExtendedInsightQbrData | null;
+  selectedSite?: string;
+  className?: string;
+}
+
+function getClientFallbackInsights(
+  section: string,
+  data: ExtendedInsightQbrData | null | undefined,
+  selectedSite?: string
+): InsightPayload {
   const exec = data?.executiveSummary || {};
   const slaTarget = Number(data?.slaAnalytics?.slaTarget ?? exec.slaTarget ?? 99.3);
   const slaCompliance = Number(exec.slaCompliance ?? exec.slaComplianceRate ?? 100);
   const switchUptime = Number(exec.jflSwitchUptime ?? exec.overallUptime ?? 100);
   const healthScore = Number(exec.healthScore ?? 100);
-  const critical = Number(exec.criticalIncidents ?? (data?.incidents || []).filter(i => /p1|critical/i.test(i.Priority || i.Severity || '')).length);
+  const incidents = (data?.incidents as InsightIncidentRow[] | undefined) || [];
+  const critical = Number(
+    exec.criticalIncidents ?? incidents.filter((i) => /p1|critical/i.test(i.Priority || i.Severity || '')).length
+  );
   const switchRCA = exec.primaryRcaSwitches || 'Stable Operations (No Incidents)';
-  const apRCA = exec.primaryRcaAPs || 'Stable Operations (No Incidents)';
   const apIncidents = Number(exec.apIncidents ?? 0);
 
   const summary = generateAISummary(section, data, selectedSite);
 
-  const risks = [];
-  const actions = [];
+  const risks: string[] = [];
+  const actions: string[] = [];
 
   if (slaCompliance < slaTarget) {
-    risks.push(`SLA breach risk: Current SLA compliance (${slaCompliance}%) is below contractual target (${slaTarget}%).`);
+    risks.push(
+      `SLA breach risk: Current SLA compliance (${slaCompliance}%) is below contractual target (${slaTarget}%).`
+    );
   }
   if (switchUptime < slaTarget) {
-    risks.push(`Switch availability risk: Core switch availability (${switchUptime}%) is operating below contractual SLA target (${slaTarget}%).`);
+    risks.push(
+      `Switch availability risk: Core switch availability (${switchUptime}%) is operating below contractual SLA target (${slaTarget}%).`
+    );
   }
   if (healthScore < 90) {
-    risks.push(`Infrastructure health risk: Enterprise health score (${healthScore}/100) indicates elevated operational degradation.`);
+    risks.push(
+      `Infrastructure health risk: Enterprise health score (${healthScore}/100) indicates elevated operational degradation.`
+    );
   }
   if (critical > 0) {
-    risks.push(`Critical incident exposure: ${critical} Priority-1 (P1) outage incidents recorded during the reporting period.`);
+    risks.push(
+      `Critical incident exposure: ${critical} Priority-1 (P1) outage incidents recorded during the reporting period.`
+    );
   }
   if (section === 'aps' && apIncidents > 0) {
-    risks.push(`Wireless connectivity risk: ${apIncidents} AP incidents impacted localized store coverage and mobile ordering.`);
+    risks.push(
+      `Wireless connectivity risk: ${apIncidents} AP incidents impacted localized store coverage and mobile ordering.`
+    );
   }
-  if (switchRCA !== 'Stable Operations (No Incidents)' && (section === 'rca' || section === 'switches' || section === 'overview' || section === 'executive')) {
+  if (
+    switchRCA !== 'Stable Operations (No Incidents)' &&
+    (section === 'rca' || section === 'switches' || section === 'overview' || section === 'executive')
+  ) {
     risks.push(`Root cause concentration: Primary switch downtime driver identified as ${switchRCA}.`);
   }
 
   if (risks.length === 0) {
-    risks.push('Operational monitoring required: Ensure continuous surveillance on edge hardware and external ISP circuits.');
+    risks.push(
+      'Operational monitoring required: Ensure continuous surveillance on edge hardware and external ISP circuits.'
+    );
   }
 
   switch (section) {
@@ -62,7 +104,9 @@ function getClientFallbackInsights(section, data, selectedSite) {
       break;
     case 'incidents':
       actions.push('Implement automated tier-1 ticket dispatch to reduce mean time to acknowledge (MTTA).');
-      actions.push('Conduct formal Post-Incident Reviews (PIR) for all P1 and breached tickets to prevent repeat occurrences.');
+      actions.push(
+        'Conduct formal Post-Incident Reviews (PIR) for all P1 and breached tickets to prevent repeat occurrences.'
+      );
       break;
     case 'rca':
       actions.push(`Formulate dedicated remediation workflow addressing root causes associated with ${switchRCA}.`);
@@ -70,11 +114,15 @@ function getClientFallbackInsights(section, data, selectedSite) {
       break;
     case 'sla':
       actions.push('Establish automated threshold alerts at 75% elapsed SLA resolution time to prevent ticket breaches.');
-      actions.push('Standardize on-hold categorization protocols to ensure external dependencies are appropriately classified.');
+      actions.push(
+        'Standardize on-hold categorization protocols to ensure external dependencies are appropriately classified.'
+      );
       break;
     case 'sites':
       actions.push('Deploy remote UPS battery diagnostics and proactive environmental alerts across all high-incident sites.');
-      actions.push('Standardize emergency replacement hardware inventory at regional logistics hubs to accelerate on-site restoration.');
+      actions.push(
+        'Standardize emergency replacement hardware inventory at regional logistics hubs to accelerate on-site restoration.'
+      );
       break;
     case 'other':
       actions.push('Enforce strict Change Advisory Board (CAB) review protocols prior to executing any core network updates.');
@@ -91,22 +139,18 @@ function getClientFallbackInsights(section, data, selectedSite) {
   return {
     executive_summary: summary,
     business_risks: risks,
-    action_items: actions
+    action_items: actions,
   };
 }
 
-/**
- * EnterpriseInsightCard Component
- * Displays a clean, B2B SaaS Executive Intelligence Briefing card with CTO-grade insights.
- */
 export default function EnterpriseInsightCard({
   section,
   activeTab,
   data,
   activeDashboardData,
   selectedSite,
-  className = ''
-}) {
+  className = '',
+}: EnterpriseInsightCardProps) {
   const { activeClient } = useAuth();
   const effectiveSection = section || activeTab || 'overview';
   const effectiveData = data || activeDashboardData;
@@ -116,11 +160,10 @@ export default function EnterpriseInsightCard({
     [effectiveSection, effectiveData, selectedSite]
   );
 
-  const [insight, setInsight] = useState(fallback);
-  const [loading, setLoading] = useState(false);
+  const [insight, setInsight] = useState<InsightPayload>(fallback);
+  const [loading, setLoading] = useState<boolean>(false);
 
   useEffect(() => {
-    // Synchronize immediate fallback when data/section changes
     setInsight(getClientFallbackInsights(effectiveSection, effectiveData, selectedSite));
 
     let isMounted = true;
@@ -135,17 +178,17 @@ export default function EnterpriseInsightCard({
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        ...(token ? { Authorization: `Bearer ${token}` } : {})
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
       body: JSON.stringify({
         section: effectiveSection,
         clientId,
-        data: effectiveData
-      })
+        data: effectiveData,
+      }),
     })
       .then((res) => {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        return res.json();
+        return res.json() as Promise<{ data?: Partial<InsightPayload> } & Partial<InsightPayload>>;
       })
       .then((resData) => {
         if (!isMounted) return;
@@ -153,12 +196,14 @@ export default function EnterpriseInsightCard({
         if (payload?.executive_summary) {
           setInsight({
             executive_summary: payload.executive_summary,
-            business_risks: Array.isArray(payload.business_risks) && payload.business_risks.length > 0
-              ? payload.business_risks
-              : fallback.business_risks,
-            action_items: Array.isArray(payload.action_items) && payload.action_items.length > 0
-              ? payload.action_items
-              : fallback.action_items
+            business_risks:
+              Array.isArray(payload.business_risks) && payload.business_risks.length > 0
+                ? payload.business_risks
+                : fallback.business_risks,
+            action_items:
+              Array.isArray(payload.action_items) && payload.action_items.length > 0
+                ? payload.action_items
+                : fallback.action_items,
           });
         }
       })
@@ -172,6 +217,7 @@ export default function EnterpriseInsightCard({
     return () => {
       isMounted = false;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [effectiveSection, effectiveData, selectedSite, activeClient?.id]);
 
   const displaySection = useMemo(() => {
@@ -180,7 +226,7 @@ export default function EnterpriseInsightCard({
     if (s === 'rca') return 'Root Cause Analysis';
     if (s === 'sla') return 'Service Level Agreement';
     return s.charAt(0).toUpperCase() + s.slice(1);
-  }, [section]);
+  }, [effectiveSection]);
 
   return (
     <div
@@ -301,14 +347,7 @@ export default function EnterpriseInsightCard({
             padding: '1rem',
           }}
         >
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '0.4rem',
-              marginBottom: '0.625rem',
-            }}
-          >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', marginBottom: '0.625rem' }}>
             <AlertTriangle size={15} style={{ color: '#dc2626', flexShrink: 0 }} />
             <h4
               style={{
@@ -356,14 +395,7 @@ export default function EnterpriseInsightCard({
             padding: '1rem',
           }}
         >
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '0.4rem',
-              marginBottom: '0.625rem',
-            }}
-          >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', marginBottom: '0.625rem' }}>
             <CheckCircle2 size={15} style={{ color: '#2563eb', flexShrink: 0 }} />
             <h4
               style={{

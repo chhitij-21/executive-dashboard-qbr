@@ -1,16 +1,26 @@
+// frontend/src/hooks/useKeyboardShortcuts.ts
 import { useEffect } from 'react';
 
-export function useKeyboardShortcuts({ onSelectTab, onFocusSearch, onCloseModal }) {
+export interface KeyboardShortcutHandlers {
+  onSelectTab?: (tabId: 'engineer' | 'reasons' | 'site' | 'raw') => void;
+  onFocusSearch?: () => void;
+  onCloseModal?: () => void;
+}
+
+export function useKeyboardShortcuts({
+  onSelectTab,
+  onFocusSearch,
+  onCloseModal,
+}: KeyboardShortcutHandlers): void {
   useEffect(() => {
-    function handleKeyDown(e) {
-      // Ignore shortcut keypresses if user is typing in an input element
-      const activeEl = document.activeElement;
-      const isInput = activeEl && (
-        activeEl.tagName === 'INPUT' ||
-        activeEl.tagName === 'TEXTAREA' ||
-        activeEl.tagName === 'SELECT' ||
-        activeEl.isContentEditable
-      );
+    function handleKeyDown(e: KeyboardEvent) {
+      const activeEl = document.activeElement as HTMLElement | null;
+      const isInput =
+        activeEl &&
+        (activeEl.tagName === 'INPUT' ||
+          activeEl.tagName === 'TEXTAREA' ||
+          activeEl.tagName === 'SELECT' ||
+          activeEl.isContentEditable);
 
       if (e.key === 'Escape') {
         if (onCloseModal) onCloseModal();
