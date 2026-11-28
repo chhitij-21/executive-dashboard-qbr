@@ -1,4 +1,6 @@
 // frontend/src/validators/validationRunner.js
+// Runtime ESM module. TypeScript types: validationRunner.d.ts
+// Source of truth for types: validationRunner.ts
 
 import { apiFetch, API_BASE_URL } from '../config/api.js';
 

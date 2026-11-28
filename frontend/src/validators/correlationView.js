@@ -1,4 +1,6 @@
 // frontend/src/validators/correlationView.js
+// Runtime ESM module. TypeScript types: correlationView.d.ts
+// Source of truth for types: correlationView.ts
 
 function freeze(obj) {
   if (obj === null || typeof obj !== 'object') return obj;

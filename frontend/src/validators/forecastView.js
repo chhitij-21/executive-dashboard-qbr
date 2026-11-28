@@ -1,4 +1,6 @@
 // frontend/src/validators/forecastView.js
+// Runtime ESM module. TypeScript types: forecastView.d.ts
+// Source of truth for types: forecastView.ts
 
 function freeze(obj) {
   if (obj === null || typeof obj !== 'object') return obj;

@@ -226,6 +226,25 @@ describe('Phase 1 TypeScript + Zod Shared Contracts', () => {
     assert.ok(fs.existsSync(path.join(ROOT_DIR, 'frontend/src/utils/reportHelpers.d.ts')), 'TypeScript declaration reportHelpers.d.ts must exist');
     assert.ok(fs.existsSync(path.join(ROOT_DIR, 'frontend/src/validators/lineageView.js')), 'Runtime ESM lineageView.js must exist');
     assert.ok(fs.existsSync(path.join(ROOT_DIR, 'frontend/src/validators/lineageView.d.ts')), 'TypeScript declaration lineageView.d.ts must exist');
+    // Phase 10: validator runtime ESM JS + .d.ts + .ts triplets
+    assert.ok(fs.existsSync(path.join(ROOT_DIR, 'frontend/src/validators/anomalyView.js')), 'Runtime ESM anomalyView.js must exist');
+    assert.ok(fs.existsSync(path.join(ROOT_DIR, 'frontend/src/validators/anomalyView.d.ts')), 'TypeScript declaration anomalyView.d.ts must exist');
+    assert.ok(fs.existsSync(path.join(ROOT_DIR, 'frontend/src/validators/anomalyView.ts')), 'TypeScript source anomalyView.ts must exist');
+    assert.ok(fs.existsSync(path.join(ROOT_DIR, 'frontend/src/validators/correlationView.js')), 'Runtime ESM correlationView.js must exist');
+    assert.ok(fs.existsSync(path.join(ROOT_DIR, 'frontend/src/validators/correlationView.d.ts')), 'TypeScript declaration correlationView.d.ts must exist');
+    assert.ok(fs.existsSync(path.join(ROOT_DIR, 'frontend/src/validators/correlationView.ts')), 'TypeScript source correlationView.ts must exist');
+    assert.ok(fs.existsSync(path.join(ROOT_DIR, 'frontend/src/validators/crossValidationView.js')), 'Runtime ESM crossValidationView.js must exist');
+    assert.ok(fs.existsSync(path.join(ROOT_DIR, 'frontend/src/validators/crossValidationView.d.ts')), 'TypeScript declaration crossValidationView.d.ts must exist');
+    assert.ok(fs.existsSync(path.join(ROOT_DIR, 'frontend/src/validators/crossValidationView.ts')), 'TypeScript source crossValidationView.ts must exist');
+    assert.ok(fs.existsSync(path.join(ROOT_DIR, 'frontend/src/validators/forecastView.js')), 'Runtime ESM forecastView.js must exist');
+    assert.ok(fs.existsSync(path.join(ROOT_DIR, 'frontend/src/validators/forecastView.d.ts')), 'TypeScript declaration forecastView.d.ts must exist');
+    assert.ok(fs.existsSync(path.join(ROOT_DIR, 'frontend/src/validators/forecastView.ts')), 'TypeScript source forecastView.ts must exist');
+    assert.ok(fs.existsSync(path.join(ROOT_DIR, 'frontend/src/validators/useValidationReport.js')), 'Runtime ESM useValidationReport.js must exist');
+    assert.ok(fs.existsSync(path.join(ROOT_DIR, 'frontend/src/validators/useValidationReport.d.ts')), 'TypeScript declaration useValidationReport.d.ts must exist');
+    assert.ok(fs.existsSync(path.join(ROOT_DIR, 'frontend/src/validators/useValidationReport.ts')), 'TypeScript source useValidationReport.ts must exist');
+    assert.ok(fs.existsSync(path.join(ROOT_DIR, 'frontend/src/validators/validationRunner.js')), 'Runtime ESM validationRunner.js must exist');
+    assert.ok(fs.existsSync(path.join(ROOT_DIR, 'frontend/src/validators/validationRunner.d.ts')), 'TypeScript declaration validationRunner.d.ts must exist');
+    assert.ok(fs.existsSync(path.join(ROOT_DIR, 'frontend/src/validators/validationRunner.ts')), 'TypeScript source validationRunner.ts must exist');
 
     const pairs = [
       ['frontend/src/main.tsx', 'frontend/src/main.jsx'],

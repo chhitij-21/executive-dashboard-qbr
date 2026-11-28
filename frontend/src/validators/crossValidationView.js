@@ -1,4 +1,6 @@
 // frontend/src/validators/crossValidationView.js
+// Runtime ESM module. TypeScript types: crossValidationView.d.ts
+// Source of truth for types: crossValidationView.ts
 
 function freeze(obj) {
   if (obj === null || typeof obj !== 'object') return obj;

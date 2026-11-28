@@ -1,4 +1,6 @@
 // frontend/src/validators/anomalyView.js
+// Runtime ESM module. TypeScript types: anomalyView.d.ts
+// Source of truth for types: anomalyView.ts
 
 function freeze(obj) {
   if (obj === null || typeof obj !== 'object') return obj;

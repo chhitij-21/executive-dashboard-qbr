@@ -1,4 +1,6 @@
 // frontend/src/validators/useValidationReport.js
+// Runtime ESM module. TypeScript types: useValidationReport.d.ts
+// Source of truth for types: useValidationReport.ts
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { apiFetch, API_BASE_URL } from '../config/api.js';
