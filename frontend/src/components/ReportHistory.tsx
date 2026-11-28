@@ -1,17 +1,40 @@
+// frontend/src/components/ReportHistory.tsx
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { API_BASE_URL, apiFetch } from '../config/api';
 
-export default function ReportHistory({ onViewDashboard, onReportDeleted }) {
-  const { user, clients, activeClient, activeLocation, isAdmin } = useAuth();
-  const [history, setHistory] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [deletingJobId, setDeletingJobId] = useState(null);
-  const [clientFilter, setClientFilter] = useState(activeClient?.id || (clients[0]?.id || ''));
-  const [locationFilter, setLocationFilter] = useState('ALL');
-  const [searchQuery, setSearchQuery] = useState('');
+interface ReportHistoryItem {
+  jobId: string;
+  clientId?: string;
+  clientName: string;
+  location: string;
+  reportPeriod: string;
+  uploadTimestamp: string;
+  uploadedBy: string;
+  status: string;
+  error?: string;
+}
 
-  const handleDownload = async (e, endpoint, jobId, itemClientId) => {
+export interface ReportHistoryProps {
+  onViewDashboard: (jobId: string) => void;
+  onReportDeleted?: (jobId: string) => void;
+}
+
+export default function ReportHistory({ onViewDashboard, onReportDeleted }: ReportHistoryProps) {
+  const { clients, activeClient } = useAuth();
+  const [history, setHistory] = useState<ReportHistoryItem[]>([]);
+  const [loading, setLoading] = useState<boolean>(true);
+  const [deletingJobId, setDeletingJobId] = useState<string | null>(null);
+  const [clientFilter, setClientFilter] = useState<string>(activeClient?.id || clients[0]?.id || '');
+  const [locationFilter, setLocationFilter] = useState<string>('ALL');
+  const [searchQuery, setSearchQuery] = useState<string>('');
+
+  const handleDownload = async (
+    e: React.MouseEvent<HTMLAnchorElement>,
+    endpoint: string,
+    jobId: string,
+    itemClientId?: string
+  ) => {
     e.preventDefault();
     const targetClientId = itemClientId || clientFilter || activeClient?.id;
     if (!targetClientId) {
@@ -24,33 +47,35 @@ export default function ReportHistory({ onViewDashboard, onReportDeleted }) {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
         },
         body: JSON.stringify({
           clientId: targetClientId,
           jobId,
-          exportType: endpoint
-        })
+          exportType: endpoint,
+        }),
       });
       if (res.ok) {
-        const ticketData = await res.json();
+        const ticketData = (await res.json()) as { downloadTicket?: string };
         if (ticketData.downloadTicket) {
-          window.location.href = `${API_BASE_URL}/api/v1/${endpoint}/${jobId}?clientId=${encodeURIComponent(targetClientId)}&ticket=${encodeURIComponent(ticketData.downloadTicket)}`;
+          window.location.href = `${API_BASE_URL}/api/v1/${endpoint}/${jobId}?clientId=${encodeURIComponent(
+            targetClientId
+          )}&ticket=${encodeURIComponent(ticketData.downloadTicket)}`;
           return;
         }
       }
     } catch (err) {
       console.warn('[ReportHistory] Download ticket acquisition failed:', err);
     }
-    // Ticket flow failed — inform the user; do NOT fall back to insecure query-param auth
     alert('Download failed: could not obtain a secure download ticket. Please ensure you are logged in and try again.');
   };
 
-  const fetchHistory = async () => {
+  const fetchHistory = async (): Promise<void> => {
     try {
       setLoading(true);
       const queryParams = new URLSearchParams();
-      const targetClientId = (clientFilter && clientFilter !== 'all') ? clientFilter : (activeClient?.id || clients[0]?.id);
+      const targetClientId =
+        clientFilter && clientFilter !== 'all' ? clientFilter : activeClient?.id || clients[0]?.id;
       if (!targetClientId) {
         setHistory([]);
         setLoading(false);
@@ -63,7 +88,7 @@ export default function ReportHistory({ onViewDashboard, onReportDeleted }) {
 
       const res = await apiFetch(`${API_BASE_URL}/api/v1/history?${queryParams.toString()}`);
       if (res.ok) {
-        const json = await res.json();
+        const json = (await res.json()) as { history?: ReportHistoryItem[] };
         setHistory(json.history || []);
       }
     } catch (err) {
@@ -81,9 +106,10 @@ export default function ReportHistory({ onViewDashboard, onReportDeleted }) {
 
   useEffect(() => {
     fetchHistory();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [clientFilter, locationFilter]);
 
-  const handleDeleteReport = async (e, jobId) => {
+  const handleDeleteReport = async (e: React.MouseEvent<HTMLButtonElement>, jobId: string) => {
     if (e) {
       e.preventDefault();
       e.stopPropagation();
@@ -99,23 +125,26 @@ export default function ReportHistory({ onViewDashboard, onReportDeleted }) {
         headers: { 'Content-Type': 'application/json' },
       });
 
-      let json = {};
+      let json: { error?: string } = {};
       try {
-        json = await res.json();
+        json = (await res.json()) as { error?: string };
       } catch (pErr) {
         console.warn('Response was not JSON:', pErr);
       }
 
       if (res.ok || res.status === 404) {
-        setHistory((prev) => prev.filter((item) => String(item.jobId).trim().toLowerCase() !== String(jobId).trim().toLowerCase()));
+        setHistory((prev) =>
+          prev.filter((item) => String(item.jobId).trim().toLowerCase() !== String(jobId).trim().toLowerCase())
+        );
         if (onReportDeleted) onReportDeleted(jobId);
       } else {
         alert(`Failed to delete report: ${json.error || `Server responded with status ${res.status}`}`);
       }
     } catch (err) {
       console.error('Error deleting report:', err);
-      // Remove from UI state as fallback if server operation completed
-      setHistory((prev) => prev.filter((item) => String(item.jobId).trim().toLowerCase() !== String(jobId).trim().toLowerCase()));
+      setHistory((prev) =>
+        prev.filter((item) => String(item.jobId).trim().toLowerCase() !== String(jobId).trim().toLowerCase())
+      );
       if (onReportDeleted) onReportDeleted(jobId);
     } finally {
       setDeletingJobId(null);
@@ -123,7 +152,11 @@ export default function ReportHistory({ onViewDashboard, onReportDeleted }) {
   };
 
   const handleClearAllHistory = async () => {
-    if (!window.confirm('Are you sure you want to permanently delete ALL report history entries? This action cannot be undone.')) {
+    if (
+      !window.confirm(
+        'Are you sure you want to permanently delete ALL report history entries? This action cannot be undone.'
+      )
+    ) {
       return;
     }
     try {
@@ -161,7 +194,8 @@ export default function ReportHistory({ onViewDashboard, onReportDeleted }) {
           <div>
             <h2 className="card-title">📜 Generated Reports History</h2>
             <p className="card-subtitle">
-              Audit log of executive report generation metadata. No raw ticket or inventory data is retained per strict data policy.
+              Audit log of executive report generation metadata. No raw ticket or inventory data is retained per strict
+              data policy.
             </p>
           </div>
           <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
@@ -184,11 +218,7 @@ export default function ReportHistory({ onViewDashboard, onReportDeleted }) {
         <div className="filters-bar">
           <div className="filter-group">
             <label>Client Filter:</label>
-            <select
-              value={clientFilter}
-              onChange={(e) => setClientFilter(e.target.value)}
-              className="select-field"
-            >
+            <select value={clientFilter} onChange={(e) => setClientFilter(e.target.value)} className="select-field">
               <option value="all">All Clients</option>
               {clients.map((c) => (
                 <option key={c.id} value={c.id}>
@@ -228,7 +258,7 @@ export default function ReportHistory({ onViewDashboard, onReportDeleted }) {
           <div className="empty-state">
             <div className="empty-icon">📂</div>
             <h4>No report metadata found</h4>
-            <p>Upload files from the "Upload & Generate" tab to generate executive dashboards.</p>
+            <p>Upload files from the &quot;Upload &amp; Generate&quot; tab to generate executive dashboards.</p>
           </div>
         ) : (
           <div className="table-wrapper">
@@ -265,7 +295,10 @@ export default function ReportHistory({ onViewDashboard, onReportDeleted }) {
                       </span>
                     </td>
                     <td>
-                      <div className="action-buttons" style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap', alignItems: 'center' }}>
+                      <div
+                        className="action-buttons"
+                        style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap', alignItems: 'center' }}
+                      >
                         {item.status === 'completed' && (
                           <>
                             <button

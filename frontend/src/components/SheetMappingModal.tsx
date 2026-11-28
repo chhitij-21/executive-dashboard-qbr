@@ -1,7 +1,37 @@
-// frontend/src/components/SheetMappingModal.jsx
+// frontend/src/components/SheetMappingModal.tsx
 // Interactive Sheet & Column Mapping Configuration (Item #6)
 
 import React, { useState, useEffect } from 'react';
+
+export interface SheetInfoItem {
+  sheetName: string;
+  rowCount?: number;
+  columns?: string[];
+}
+
+export interface WorkbookAuditSummary {
+  sheetNames?: string[];
+  sheetsInfo?: SheetInfoItem[];
+  detectedRoles?: {
+    incidentSheet?: string;
+    locationSheets?: string[];
+  };
+}
+
+export interface SheetMappingConfig {
+  incidentSheet: string;
+  locationSheets: string[];
+  columnOverrides?: Record<string, string>;
+}
+
+export interface SheetMappingModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  auditResult?: WorkbookAuditSummary | null;
+  inventoryAuditResult?: WorkbookAuditSummary | null;
+  initialMapping?: Partial<SheetMappingConfig> | null;
+  onSave: (mapping: SheetMappingConfig) => void;
+}
 
 export default function SheetMappingModal({
   isOpen,
@@ -10,41 +40,44 @@ export default function SheetMappingModal({
   inventoryAuditResult,
   initialMapping,
   onSave,
-}) {
-  if (!isOpen) return null;
-
+}: SheetMappingModalProps) {
   const incidentSheets = auditResult?.sheetNames || [];
   const detectedIncident = auditResult?.detectedRoles?.incidentSheet || incidentSheets[0] || '';
-  
-  const invSheets = inventoryAuditResult?.sheetNames || auditResult?.sheetNames || [];
-  const detectedLocationSheets = inventoryAuditResult?.detectedRoles?.locationSheets ||
-    auditResult?.detectedRoles?.locationSheets || [];
 
-  // State
-  const [selectedIncidentSheet, setSelectedIncidentSheet] = useState(
+  const invSheets = inventoryAuditResult?.sheetNames || auditResult?.sheetNames || [];
+  const detectedLocationSheets =
+    inventoryAuditResult?.detectedRoles?.locationSheets || auditResult?.detectedRoles?.locationSheets || [];
+
+  const [selectedIncidentSheet, setSelectedIncidentSheet] = useState<string>(
     initialMapping?.incidentSheet || detectedIncident
   );
-
-  const [selectedLocationSheets, setSelectedLocationSheets] = useState(
+  const [selectedLocationSheets, setSelectedLocationSheets] = useState<string[]>(
     initialMapping?.locationSheets || (detectedLocationSheets.length > 0 ? detectedLocationSheets : invSheets)
   );
-
-  const [showColumnOverrides, setShowColumnOverrides] = useState(false);
-  const [columnOverrides, setColumnOverrides] = useState(
+  const [showColumnOverrides, setShowColumnOverrides] = useState<boolean>(false);
+  const [columnOverrides, setColumnOverrides] = useState<Record<string, string>>(
     initialMapping?.columnOverrides || {}
   );
 
-  // Available columns on the selected incident sheet
-  const activeSheetInfo = (auditResult?.sheetsInfo || []).find(
-    (s) => s.sheetName === selectedIncidentSheet
-  );
+  useEffect(() => {
+    if (isOpen) {
+      setSelectedIncidentSheet(initialMapping?.incidentSheet || detectedIncident);
+      setSelectedLocationSheets(
+        initialMapping?.locationSheets || (detectedLocationSheets.length > 0 ? detectedLocationSheets : invSheets)
+      );
+      setColumnOverrides(initialMapping?.columnOverrides || {});
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen]);
+
+  if (!isOpen) return null;
+
+  const activeSheetInfo = (auditResult?.sheetsInfo || []).find((s) => s.sheetName === selectedIncidentSheet);
   const availableColumns = activeSheetInfo?.columns || [];
 
-  const handleToggleLocationSheet = (sheetName) => {
+  const handleToggleLocationSheet = (sheetName: string) => {
     setSelectedLocationSheets((prev) =>
-      prev.includes(sheetName)
-        ? prev.filter((s) => s !== sheetName)
-        : [...prev, sheetName]
+      prev.includes(sheetName) ? prev.filter((s) => s !== sheetName) : [...prev, sheetName]
     );
   };
 
@@ -55,7 +88,7 @@ export default function SheetMappingModal({
   };
 
   const handleSave = () => {
-    const finalMapping = {
+    const finalMapping: SheetMappingConfig = {
       incidentSheet: selectedIncidentSheet,
       locationSheets: selectedLocationSheets,
       columnOverrides: Object.keys(columnOverrides).length > 0 ? columnOverrides : undefined,
@@ -98,7 +131,7 @@ export default function SheetMappingModal({
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem' }}>
           <div>
             <h3 style={{ margin: 0, fontSize: '1.25rem', fontWeight: 700, color: 'var(--text-primary)' }}>
-              📑 Sheet & Schema Mapping Configuration
+              📑 Sheet &amp; Schema Mapping Configuration
             </h3>
             <p style={{ margin: '0.25rem 0 0', fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
               Verify or customize how your workbook worksheets and fields map into the QBR analytical engine.
@@ -121,7 +154,15 @@ export default function SheetMappingModal({
 
         {/* Section 1: Primary Incidents Sheet */}
         <div style={{ marginBottom: '1.5rem', padding: '1rem', background: 'var(--bg-secondary)', borderRadius: '8px' }}>
-          <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-primary)', marginBottom: '0.4rem' }}>
+          <label
+            style={{
+              display: 'block',
+              fontSize: '0.85rem',
+              fontWeight: 600,
+              color: 'var(--text-primary)',
+              marginBottom: '0.4rem',
+            }}
+          >
             Primary Incidents / Tickets Worksheet:
           </label>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
@@ -137,13 +178,24 @@ export default function SheetMappingModal({
                 const isAuto = name === detectedIncident ? ' [Auto-Detected]' : '';
                 return (
                   <option key={name} value={name}>
-                    {name}{count}{isAuto}
+                    {name}
+                    {count}
+                    {isAuto}
                   </option>
                 );
               })}
             </select>
             {selectedIncidentSheet === detectedIncident && (
-              <span style={{ fontSize: '0.75rem', fontWeight: 600, color: '#10b981', background: 'rgba(16, 185, 129, 0.15)', padding: '0.2rem 0.5rem', borderRadius: '4px' }}>
+              <span
+                style={{
+                  fontSize: '0.75rem',
+                  fontWeight: 600,
+                  color: '#10b981',
+                  background: 'rgba(16, 185, 129, 0.15)',
+                  padding: '0.2rem 0.5rem',
+                  borderRadius: '4px',
+                }}
+              >
                 Auto-Detected
               </span>
             )}
@@ -152,13 +204,29 @@ export default function SheetMappingModal({
 
         {/* Section 2: Active Inventory Sheets */}
         <div style={{ marginBottom: '1.5rem', padding: '1rem', background: 'var(--bg-secondary)', borderRadius: '8px' }}>
-          <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-primary)', marginBottom: '0.4rem' }}>
+          <label
+            style={{
+              display: 'block',
+              fontSize: '0.85rem',
+              fontWeight: 600,
+              color: 'var(--text-primary)',
+              marginBottom: '0.4rem',
+            }}
+          >
             Active Physical Inventory Worksheets ({selectedLocationSheets.length} Selected):
           </label>
           <p style={{ margin: '0 0 0.75rem', fontSize: '0.78rem', color: 'var(--text-muted)' }}>
             Select sheets containing live active hardware assets. Uncheck decommissioned or summary sheets.
           </p>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))', gap: '0.5rem', maxHeight: '160px', overflowY: 'auto' }}>
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))',
+              gap: '0.5rem',
+              maxHeight: '160px',
+              overflowY: 'auto',
+            }}
+          >
             {invSheets.map((sName) => {
               const checked = selectedLocationSheets.includes(sName);
               return (
@@ -193,10 +261,17 @@ export default function SheetMappingModal({
         <div style={{ marginBottom: '1.5rem', padding: '1rem', background: 'var(--bg-secondary)', borderRadius: '8px' }}>
           <div
             onClick={() => setShowColumnOverrides(!showColumnOverrides)}
-            style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', cursor: 'pointer', userSelect: 'none' }}
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              cursor: 'pointer',
+              userSelect: 'none',
+            }}
           >
             <span style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-primary)' }}>
-              🔧 Advanced Column Header Mappings {Object.keys(columnOverrides).length > 0 && `(${Object.keys(columnOverrides).length} Active Overrides)`}
+              🔧 Advanced Column Header Mappings{' '}
+              {Object.keys(columnOverrides).length > 0 && `(${Object.keys(columnOverrides).length} Active Overrides)`}
             </span>
             <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
               {showColumnOverrides ? '▲ Collapse' : '▼ Expand'}
@@ -214,7 +289,14 @@ export default function SheetMappingModal({
                   { key: 'holdMin', label: 'Time on Hold (Minutes)' },
                 ].map(({ key, label }) => (
                   <div key={key}>
-                    <label style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', display: 'block', marginBottom: '0.2rem' }}>
+                    <label
+                      style={{
+                        fontSize: '0.78rem',
+                        color: 'var(--text-secondary)',
+                        display: 'block',
+                        marginBottom: '0.2rem',
+                      }}
+                    >
                       {label}:
                     </label>
                     <select
@@ -246,7 +328,15 @@ export default function SheetMappingModal({
         </div>
 
         {/* Footer Actions */}
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: '0.75rem',
+          }}
+        >
           <button
             type="button"
             onClick={handleResetToDefaults}
@@ -279,4 +369,3 @@ export default function SheetMappingModal({
     </div>
   );
 }
-

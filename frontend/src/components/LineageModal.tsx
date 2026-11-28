@@ -1,8 +1,17 @@
-// frontend/src/components/LineageModal.jsx
+// frontend/src/components/LineageModal.tsx
 // Data Lineage & KPI-to-Cell Provenance Inspector (Item #7)
 
 import React, { useMemo } from 'react';
 import { findLineageForMetric } from '../validators/lineageView';
+
+export interface LineageModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  metricKey?: string | null;
+  metricTitle?: string | null;
+  currentValue?: string | number | null;
+  lineageData?: Record<string, unknown> | null;
+}
 
 export default function LineageModal({
   isOpen,
@@ -11,13 +20,13 @@ export default function LineageModal({
   metricTitle,
   currentValue,
   lineageData,
-}) {
-  if (!isOpen) return null;
-
+}: LineageModalProps) {
   const lineageEntry = useMemo(() => {
-    if (!lineageData || !metricKey) return null;
+    if (!isOpen || !lineageData || !metricKey) return null;
     return findLineageForMetric(lineageData, metricKey);
-  }, [lineageData, metricKey]);
+  }, [isOpen, lineageData, metricKey]);
+
+  if (!isOpen) return null;
 
   const sources = lineageEntry?.sources || [];
   const primarySource = sources[0];
@@ -72,7 +81,7 @@ export default function LineageModal({
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.25rem' }}>
               <span style={{ fontSize: '1.1rem' }}>🔗</span>
               <h3 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 700, color: '#0f172a' }}>
-                Data Lineage & Provenance
+                Data Lineage &amp; Provenance
               </h3>
               <span
                 style={{
@@ -123,7 +132,15 @@ export default function LineageModal({
             }}
           >
             <div>
-              <span style={{ fontSize: '0.75rem', fontWeight: 600, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+              <span
+                style={{
+                  fontSize: '0.75rem',
+                  fontWeight: 600,
+                  color: '#64748b',
+                  textTransform: 'uppercase',
+                  letterSpacing: '0.05em',
+                }}
+              >
                 Audited KPI Metric
               </span>
               <div style={{ fontSize: '1.1rem', fontWeight: 700, color: '#0f172a', marginTop: '0.2rem' }}>
@@ -138,9 +155,7 @@ export default function LineageModal({
                 <span style={{ fontSize: '0.75rem', fontWeight: 600, color: '#64748b', textTransform: 'uppercase' }}>
                   Current Value
                 </span>
-                <div style={{ fontSize: '1.5rem', fontWeight: 800, color: '#2563eb' }}>
-                  {String(currentValue)}
-                </div>
+                <div style={{ fontSize: '1.5rem', fontWeight: 800, color: '#2563eb' }}>{String(currentValue)}</div>
               </div>
             )}
           </div>
@@ -149,8 +164,16 @@ export default function LineageModal({
             <>
               {/* Provenance Trail Card */}
               <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-                <label style={{ fontSize: '0.8rem', fontWeight: 700, color: '#334155', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                  Origin & Source Coordinates
+                <label
+                  style={{
+                    fontSize: '0.8rem',
+                    fontWeight: 700,
+                    color: '#334155',
+                    textTransform: 'uppercase',
+                    letterSpacing: '0.04em',
+                  }}
+                >
+                  Origin &amp; Source Coordinates
                 </label>
                 <div
                   style={{
@@ -176,9 +199,13 @@ export default function LineageModal({
                   <div style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '0.5rem', padding: '0.75rem' }}>
                     <div style={{ fontSize: '0.7rem', color: '#64748b', fontWeight: 600 }}>CELL / ROW REF</div>
                     <div style={{ fontSize: '0.875rem', fontWeight: 700, color: '#059669', marginTop: '0.2rem' }}>
-                      🎯 {primarySource?.cellCoordinates?.cellRef ||
-                          (primarySource?.row !== undefined ? `Row ${primarySource.row}` :
-                          (primarySource?.contributingRows?.length ? `${primarySource.contributingRows.length} rows` : 'Range SSOT'))}
+                      🎯{' '}
+                      {primarySource?.cellCoordinates?.cellRef ||
+                        (primarySource?.row !== undefined
+                          ? `Row ${primarySource.row}`
+                          : primarySource?.contributingRows?.length
+                            ? `${primarySource.contributingRows.length} rows`
+                            : 'Range SSOT')}
                     </div>
                   </div>
 
@@ -194,7 +221,15 @@ export default function LineageModal({
               {/* Formula & Calculation Card */}
               {primarySource?.formula && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-                  <label style={{ fontSize: '0.8rem', fontWeight: 700, color: '#334155', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                  <label
+                    style={{
+                      fontSize: '0.8rem',
+                      fontWeight: 700,
+                      color: '#334155',
+                      textTransform: 'uppercase',
+                      letterSpacing: '0.04em',
+                    }}
+                  >
                     Applied Mathematical Formula
                   </label>
                   <div
@@ -217,8 +252,16 @@ export default function LineageModal({
               {/* Input Variables */}
               {primarySource?.inputs && primarySource.inputs.length > 0 && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-                  <label style={{ fontSize: '0.8rem', fontWeight: 700, color: '#334155', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                    Formula Inputs & Pre-Conditions
+                  <label
+                    style={{
+                      fontSize: '0.8rem',
+                      fontWeight: 700,
+                      color: '#334155',
+                      textTransform: 'uppercase',
+                      letterSpacing: '0.04em',
+                    }}
+                  >
+                    Formula Inputs &amp; Pre-Conditions
                   </label>
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem' }}>
                     {primarySource.inputs.map((inp, idx) => (
@@ -245,12 +288,18 @@ export default function LineageModal({
               {primarySource?.contributingRows && primarySource.contributingRows.length > 0 && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <label style={{ fontSize: '0.8rem', fontWeight: 700, color: '#334155', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                    <label
+                      style={{
+                        fontSize: '0.8rem',
+                        fontWeight: 700,
+                        color: '#334155',
+                        textTransform: 'uppercase',
+                        letterSpacing: '0.04em',
+                      }}
+                    >
                       Contributing Excel Rows ({primarySource.contributingRows.length})
                     </label>
-                    <span style={{ fontSize: '0.75rem', color: '#64748b' }}>
-                      Validated row indexes in workbook
-                    </span>
+                    <span style={{ fontSize: '0.75rem', color: '#64748b' }}>Validated row indexes in workbook</span>
                   </div>
                   <div
                     style={{
@@ -303,7 +352,8 @@ export default function LineageModal({
               }}
             >
               <div style={{ fontWeight: 700, marginBottom: '0.25rem' }}>Lineage Trace Initializing</div>
-              Lineage data for <code>{metricKey}</code> is calculated continuously from the active SSOT dataset. No static overrides detected.
+              Lineage data for <code>{metricKey}</code> is calculated continuously from the active SSOT dataset. No
+              static overrides detected.
             </div>
           )}
         </div>
@@ -338,4 +388,3 @@ export default function LineageModal({
     </div>
   );
 }
-

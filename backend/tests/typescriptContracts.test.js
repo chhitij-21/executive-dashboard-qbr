@@ -224,6 +224,8 @@ describe('Phase 1 TypeScript + Zod Shared Contracts', () => {
     assert.ok(fs.existsSync(path.join(ROOT_DIR, 'frontend/src/config/api.d.ts')), 'TypeScript declaration api.d.ts must exist');
     assert.ok(fs.existsSync(path.join(ROOT_DIR, 'frontend/src/utils/reportHelpers.js')), 'Runtime ESM reportHelpers.js must exist');
     assert.ok(fs.existsSync(path.join(ROOT_DIR, 'frontend/src/utils/reportHelpers.d.ts')), 'TypeScript declaration reportHelpers.d.ts must exist');
+    assert.ok(fs.existsSync(path.join(ROOT_DIR, 'frontend/src/validators/lineageView.js')), 'Runtime ESM lineageView.js must exist');
+    assert.ok(fs.existsSync(path.join(ROOT_DIR, 'frontend/src/validators/lineageView.d.ts')), 'TypeScript declaration lineageView.d.ts must exist');
 
     const pairs = [
       ['frontend/src/main.tsx', 'frontend/src/main.jsx'],
@@ -256,6 +258,11 @@ describe('Phase 1 TypeScript + Zod Shared Contracts', () => {
       ['frontend/src/components/QoQCompareModal.tsx', 'frontend/src/components/QoQCompareModal.jsx'],
       ['frontend/src/components/ReportsView.tsx', 'frontend/src/components/ReportsView.jsx'],
       ['frontend/src/components/EnterpriseInsightCard.tsx', 'frontend/src/components/EnterpriseInsightCard.jsx'],
+      ['frontend/src/components/LineageModal.tsx', 'frontend/src/components/LineageModal.jsx'],
+      ['frontend/src/components/SheetMappingModal.tsx', 'frontend/src/components/SheetMappingModal.jsx'],
+      ['frontend/src/components/ExcelAnalyzer.tsx', 'frontend/src/components/ExcelAnalyzer.jsx'],
+      ['frontend/src/components/ReportHistory.tsx', 'frontend/src/components/ReportHistory.jsx'],
+      ['frontend/src/components/SiteInspector.tsx', 'frontend/src/components/SiteInspector.jsx'],
     ];
 
     for (const [tsRel, legacyRel] of pairs) {
