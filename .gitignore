@@ -74,7 +74,7 @@ Thumbs.db
 # Vercel (not needed for Render)
 .vercel
 vercel.json
-api/
+/api/
 
 # Python
 __pycache__/
@@ -90,3 +90,7 @@ data/*.db-wal
 data/*.db-shm
 data/*.migrated
 data/backup_pre_item3_*/
+
+# Go compiled binaries
+server-go/bin/
+server-go/*.exe
